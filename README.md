@@ -61,6 +61,16 @@ automatically. The bar under the room code shows the live match score.
   deals heavy damage. Press E again to get out.
 - Characters **walk with animated legs and arms**, and sit in vehicles.
 
+## Radar & kill streaks
+
+- A **radar** in the top-left corner rotates with your view: red dots are
+  enemies, blue dots teammates, grey squares vehicles, orange dots incoming
+  meteor impact points.
+- **Kill streaks** are announced to the whole room — 3 kills = KILLING SPREE,
+  5 = RAMPAGE, 7 = UNSTOPPABLE, 10+ = GODLIKE — and each announcement instantly
+  heals the streaker +25 HP. Kill a player on a 3+ streak and the room sees you
+  ended it.
+
 ## Fun features (per room)
 
 The host can switch these on in the **FUN FEATURES** panel before hosting;
@@ -75,6 +85,11 @@ everyone in the room gets them:
 - **☄ Meteors** — flaming rocks fall from the sky every few seconds. A red
   target ring marks the impact point: stand on it and you die instantly, so
   keep moving.
+- **🌙 Low gravity** — moon jumps (~5 m high instead of ~1.8 m); grenades sail
+  in long, lazy arcs.
+- **∞ Infinite ammo** — never reload, never run dry.
+- **🎈 Big heads** — everyone gets a giant bobblehead, and yes, it counts as a
+  headshot target.
 - **Pickups** glow and spin around the map: red = +50 HP, blue = full ammo,
   yellow = +2 grenades, green = ⚡ 1.45× speed for 10 s, purple = 🛡 a shield
   bubble that halves all damage for 15 s. They respawn 15 s after being taken.
