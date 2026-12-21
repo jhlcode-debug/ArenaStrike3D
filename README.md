@@ -97,12 +97,17 @@ automatically. The bar under the room code shows the live match score.
   (0.7×/1×/1.5×) and trail length (4s/9s/16s); everyone else sees the current
   settings. ⚙ button on touch screens.
 - **Tron maps** — two levels built for light-cycle combat, styled after
-  Tron: Legacy. **THE GRID** (160 m): a vast black arena with cyan grid
-  lines, a neon rim running along the walls, right-angled lane barriers,
-  a disc-wars platform at the centre and a Recognizer looming over the
-  corner — 8 light cycles. **END OF LINE** (100 m): a neon city of
-  edge-lit towers in cyan, orange and purple, with the End of Line club
-  on the tallest roof (elevator up, portal on top) — 4 light cycles.
+  Tron: Legacy, each with an **underground**. **THE GRID** (200 m): a vast
+  black arena with cyan grid lines, a neon wall rim, right-angled lane
+  barriers, a disc-wars platform at the centre, a Recognizer, and two
+  raised sub-grid decks — beneath each is a dark pillar hall lit by neon
+  strips that light cycles race straight through, while fights rage on
+  the deck above (side stairs + an elevator tower connect the levels) —
+  10 light cycles. **END OF LINE** (140 m): a neon city of 12 edge-lit
+  towers in cyan, orange and purple, split by a central boulevard; two
+  huge city plates hover over underground plazas threaded with glowing
+  pillars and tower bases, and the End of Line club crowns the tallest
+  roof (elevator up, portal on top) — 6 light cycles.
 - Characters **walk with animated legs and arms**, and sit in vehicles.
 
 ## Radar & kill streaks
