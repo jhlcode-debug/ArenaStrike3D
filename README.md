@@ -70,6 +70,13 @@ automatically. The bar under the room code shows the live match score.
 - **Parkour moves** — stairs and low ledges are walked up automatically (no
   jump needed), elevators carry you as they rise, and tightrope beams are just
   wide enough to cross if you keep your nerve.
+- **Swing ropes** — every map has hanging ropes (glowing grip at the end).
+  Jump at one and you grab it automatically, swing like a pendulum (pump with
+  WASD), and press **Space** to let go — your momentum carries you flying.
+  Chain rope-to-rope swings for style; you can even shoot while hanging.
+- **Connectors everywhere** — bridges span Arena's lanes, skywalks link the
+  Towers corner towers, and staircases climb Compound's roof, Dust's NW
+  building and Ascent's NE tower, so every big object has a way up and across.
 - **Vehicles** (Dust) — walk up to a buggy and press **E** to drive. WASD
   drives, the mouse still aims and shoots, and running an enemy over at speed
   deals heavy damage. Press E again to get out.
