@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Arena Strike 3D — Multiplayer Shooter</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html,body { width:100%; height:100%; overflow:hidden; background:#0b0e14; font-family:'Segoe UI',system-ui,sans-serif; color:#e8ecf1; }
+  #c { display:block; width:100%; height:100%; }
+
+  /* ---------- Menu ---------- */
+  #menu { position:fixed; inset:0; display:flex; align-items:center; justify-content:center;
+          background:radial-gradient(1200px 600px at 50% 30%, #16202f 0%, #0b0e14 70%); z-index:30; }
+  .panel { width:min(420px, 92vw); background:#121823cc; border:1px solid #2a3850; border-radius:14px;
+           padding:28px 30px; backdrop-filter:blur(6px); box-shadow:0 20px 60px #0009; }
+  .panel h1 { font-size:26px; letter-spacing:2px; text-align:center; margin-bottom:4px;
+              background:linear-gradient(90deg,#6fd3ff,#8f7bff); -webkit-background-clip:text; background-clip:text; color:transparent; }
+  .panel .sub { text-align:center; color:#8699b5; font-size:12px; margin-bottom:22px; }
+  label { display:block; font-size:12px; color:#8699b5; margin:14px 0 6px; letter-spacing:1px; }
+  input[type=text] { width:100%; padding:10px 12px; border-radius:8px; border:1px solid #2a3850;
+           background:#0d1420; color:#e8ecf1; font-size:15px; outline:none; }
+  input[type=text]:focus { border-color:#5aa2e0; }
+  .colors { display:flex; gap:8px; }
+  .swatch { width:30px; height:30px; border-radius:50%; cursor:pointer; border:2px solid transparent; }
+  .swatch.sel { border-color:#fff; transform:scale(1.12); }
+  .btnrow { display:flex; gap:10px; margin-top:22px; }
+  button { flex:1; padding:12px 0; border:none; border-radius:9px; font-size:15px; font-weight:600;
+           cursor:pointer; color:#fff; letter-spacing:.5px; }
+  #btnHost { background:linear-gradient(135deg,#2f80ed,#5a4fd0); }
+  #btnJoin { background:linear-gradient(135deg,#27ae60,#1e8c4f); }
+  button:hover { filter:brightness(1.15); }
+  button:disabled { opacity:.5; cursor:default; }
+  #joinRow { display:none; margin-top:14px; gap:10px; }
+  #joinRow input { flex:1; text-align:center; font-size:20px; letter-spacing:6px; }
+  #joinRow button { flex:0 0 110px; background:linear-gradient(135deg,#27ae60,#1e8c4f); }
+  #menuMsg { margin-top:14px; font-size:13px; color:#ffb454; text-align:center; min-height:18px; }
+  .help { margin-top:18px; font-size:11.5px; color:#64748d; line-height:1.6; }
+  .key { background:#1c2636; border:1px solid #31425e; border-radius:4px; padding:0 5px; font-family:monospace; }
+
+  /* ---------- HUD ---------- */
+  #hud { position:fixed; inset:0; pointer-events:none; z-index:20; display:none; }
+  #xhair { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); width:14px; height:14px; }
+  #xhair::before,#xhair::after { content:''; position:absolute; background:#e8ecf1cc; }
+  #xhair::before { left:6px; top:0; width:2px; height:14px; }
+  #xhair::after { left:0; top:6px; width:14px; height:2px; }
+  #hitmark { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%) rotate(45deg); width:22px; height:22px; opacity:0; }
+  #hitmark::before,#hitmark::after { content:''; position:absolute; background:#ff5a5a; }
+  #hitmark::before { left:10px; top:0; width:2px; height:22px; }
+  #hitmark::after { left:0; top:10px; width:22px; height:2px; }
+  #bottomBar { position:absolute; left:0; right:0; bottom:18px; display:flex; justify-content:space-between; padding:0 26px; align-items:flex-end; }
+  #hpWrap { width:220px; }
+  #hpBar { height:14px; background:#0d1420cc; border:1px solid #2a3850; border-radius:7px; overflow:hidden; }
+  #hpFill { height:100%; width:100%; background:linear-gradient(90deg,#27ae60,#6fd36f); transition:width .15s; }
+  #hpTxt { font-size:12px; color:#8699b5; margin-bottom:4px; }
+  #ammo { font-size:30px; font-weight:700; color:#e8ecf1; text-shadow:0 2px 6px #000a; }
+  #ammo small { font-size:15px; color:#8699b5; }
+  #roomTag { position:absolute; top:14px; left:50%; transform:translateX(-50%); background:#0d1420b0;
+             border:1px solid #2a3850; border-radius:8px; padding:5px 16px; font-size:13px; color:#9fb4d4; }
+  #roomTag b { color:#6fd3ff; letter-spacing:3px; }
+  #feed { position:absolute; top:14px; right:18px; display:flex; flex-direction:column; gap:4px; align-items:flex-end; }
+  .feedItem { background:#0d1420b0; border:1px solid #2a3850; border-radius:6px; padding:3px 10px; font-size:12.5px; }
+  .feedItem .k { color:#6fd3ff; } .feedItem .d { color:#ff7b7b; }
+  #board { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); background:#0d1420e6;
+           border:1px solid #2a3850; border-radius:12px; padding:18px 26px; min-width:340px; display:none; }
+  #board h3 { font-size:14px; color:#8699b5; letter-spacing:2px; margin-bottom:10px; text-align:center; }
+  #board table { width:100%; border-collapse:collapse; font-size:14px; }
+  #board td,#board th { padding:5px 10px; text-align:left; }
+  #board th { color:#64748d; font-size:11px; letter-spacing:1px; }
+  #board td:nth-child(2),#board td:nth-child(3),#board th:nth-child(2),#board th:nth-child(3) { text-align:center; }
+  #deadScreen { position:absolute; inset:0; background:#4a080899; display:none; align-items:center; justify-content:center; flex-direction:column; }
+  #deadScreen h2 { font-size:34px; margin-bottom:8px; }
+  #deadScreen p { color:#ffd5d5; }
+  #msgCenter { position:absolute; left:50%; top:34%; transform:translateX(-50%); font-size:16px; color:#ffd27b; text-shadow:0 2px 8px #000; text-align:center; }
+  #lockHint { position:absolute; left:50%; bottom:90px; transform:translateX(-50%); font-size:13px; color:#9fb4d4;
+              background:#0d1420b0; border:1px solid #2a3850; border-radius:8px; padding:6px 14px; display:none; }
+  #dmgVignette { position:absolute; inset:0; box-shadow:inset 0 0 120px 40px #ff000000; transition:box-shadow .3s; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="menu">
+  <div class="panel">
+    <h1>ARENA STRIKE 3D</h1>
+    <div class="sub">multiplayer arena shooter &middot; peer-to-peer rooms</div>
+    <label>YOUR NAME</label>
+    <input type="text" id="nameInput" maxlength="12" placeholder="Player" autocomplete="off">
+    <label>COLOUR</label>
+    <div class="colors" id="colors"></div>
+    <div class="btnrow">
+      <button id="btnHost">HOST GAME</button>
+      <button id="btnJoin">JOIN GAME</button>
+    </div>
+    <div id="joinRow" class="btnrow">
+      <input type="text" id="codeInput" maxlength="5" placeholder="00000" inputmode="numeric" autocomplete="off">
+      <button id="btnGo">GO</button>
+    </div>
+    <div id="menuMsg"></div>
+    <div class="help">
+      <span class="key">WASD</span> move &nbsp;<span class="key">Mouse</span> aim/shoot &nbsp;<span class="key">Space</span> jump &nbsp;<span class="key">Shift</span> sprint<br>
+      <span class="key">R</span> reload &nbsp;<span class="key">V</span> 1st/3rd person view &nbsp;<span class="key">Tab</span> scoreboard &nbsp;<span class="key">B</span> add bot (host)
+    </div>
+  </div>
+</div>
+
+<div id="hud">
+  <div id="dmgVignette"></div>
+  <div id="xhair"></div>
+  <div id="hitmark"></div>
+  <div id="roomTag">ROOM <b id="roomCode">—</b> &nbsp;·&nbsp; <span id="pCount">1</span> player(s)</div>
+  <div id="feed"></div>
+  <div id="msgCenter"></div>
+  <div id="bottomBar">
+    <div id="hpWrap"><div id="hpTxt">HP 100</div><div id="hpBar"><div id="hpFill"></div></div></div>
+    <div id="ammo">30 <small>/ 90</small></div>
+  </div>
+  <div id="board"><h3>SCOREBOARD</h3><table><thead><tr><th>PLAYER</th><th>KILLS</th><th>DEATHS</th></tr></thead><tbody id="boardBody"></tbody></table></div>
+  <div id="deadScreen"><h2>YOU DIED</h2><p id="deadTxt"></p></div>
+  <div id="lockHint">Click to capture mouse &amp; play</div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.2/dist/peerjs.min.js"></script>
+<script src="game.js"></script>
+</body>
+</html>

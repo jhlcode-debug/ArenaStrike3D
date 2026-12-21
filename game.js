@@ -1,0 +1,851 @@
+/* ===========================================================
+   ARENA STRIKE 3D — lightweight multiplayer arena shooter
+   Three.js (rendering) + PeerJS (peer-to-peer rooms)
+   Host player acts as relay/authority. No backend needed.
+   =========================================================== */
+'use strict';
+
+/* ---------------- constants ---------------- */
+const ROOM_PREFIX  = 'arena-strike-x7-';
+const ARENA        = 70;          // arena width/depth
+const EYE          = 1.62;        // eye height
+const PLAYER_R     = 0.4;         // body radius
+const PLAYER_H     = 1.8;
+const WALK         = 7.0;
+const SPRINT       = 10.2;
+const JUMP_V       = 8.6;
+const GRAVITY      = -24;
+const FIRE_MS      = 125;         // ms between shots
+const MAG_SIZE     = 30;
+const RESERVE_MAX  = 90;
+const RELOAD_MS    = 1500;
+const DMG_BODY     = 20;
+const DMG_HEAD     = 50;
+const RANGE        = 120;
+const NET_MS       = 50;          // 20 Hz state send
+const RESPAWN_MS   = 3000;
+const COLORS       = ['#e74c3c','#3498db','#2ecc71','#f1c40f','#9b59b6','#e67e22','#1abc9c','#fd79a8'];
+
+const SPAWNS = [
+  [ 0, 0, -28], [ 0, 0, 28], [-28, 0, 0], [ 28, 0, 0],
+  [-22, 0, -22], [ 22, 0, 22], [-22, 0, 22], [ 22, 0, -22],
+];
+
+/* ---------------- tiny DOM helpers ---------------- */
+const $ = id => document.getElementById(id);
+const menuEl=$('menu'), hudEl=$('hud'), msgEl=$('menuMsg');
+
+/* ---------------- audio (synth, no assets) ---------------- */
+let AC = null;
+function audio() { if (!AC) AC = new (window.AudioContext||window.webkitAudioContext)(); return AC; }
+function blip(freq, dur, type='square', vol=0.08, slide=0) {
+  try {
+    const ctx = audio(), o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = type; o.frequency.value = freq;
+    if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30,freq+slide), ctx.currentTime+dur);
+    g.gain.setValueAtTime(vol, ctx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime+dur);
+    o.connect(g).connect(ctx.destination); o.start(); o.stop(ctx.currentTime+dur);
+  } catch(e){}
+}
+const sfxShoot  = () => blip(880, .07, 'square', .05, -600);
+const sfxHit    = () => blip(1400,.06, 'sine',   .09);
+const sfxHurt   = () => blip(190, .18, 'sawtooth',.09, -80);
+const sfxDie    = () => blip(120, .5,  'sawtooth',.12, -70);
+const sfxReload = () => blip(500, .1,  'triangle',.06, 300);
+const sfxSpawn  = () => blip(520, .25, 'triangle',.07, 400);
+
+/* ---------------- three.js scene ---------------- */
+let scene, camera, renderer;
+const obstacles = [];      // meshes (for bullet raycast + LOS)
+const colliders = [];      // {min:THREE.Vector3, max:THREE.Vector3}
+const shootables = [];     // obstacles + player hit meshes
+
+function initScene() {
+  scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x0e1420);
+  scene.fog = new THREE.Fog(0x0e1420, 55, 140);
+
+  camera = new THREE.PerspectiveCamera(78, innerWidth/innerHeight, 0.08, 300);
+
+  renderer = new THREE.WebGLRenderer({ canvas: $('c'), antialias: false });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 1));
+  renderer.setSize(innerWidth, innerHeight);
+
+  scene.add(new THREE.HemisphereLight(0xbcd4ff, 0x30281e, 0.95));
+  const sun = new THREE.DirectionalLight(0xfff2d8, 0.75);
+  sun.position.set(30, 60, 20);
+  scene.add(sun);
+
+  buildMap();
+  addEventListener('resize', () => {
+    camera.aspect = innerWidth/innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(innerWidth, innerHeight);
+  });
+}
+
+function addBox(x,y,z, w,h,d, color, collide=true) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), new THREE.MeshLambertMaterial({color}));
+  m.position.set(x, y + h/2, z);
+  scene.add(m); obstacles.push(m); shootables.push(m);
+  if (collide) colliders.push({
+    min: new THREE.Vector3(x-w/2, y, z-d/2),
+    max: new THREE.Vector3(x+w/2, y+h, z+d/2)
+  });
+  return m;
+}
+
+function buildMap() {
+  // floor (grid look via two tones)
+  const floor = new THREE.Mesh(
+    new THREE.PlaneGeometry(ARENA+10, ARENA+10),
+    new THREE.MeshLambertMaterial({color:0x1c2535}));
+  floor.rotation.x = -Math.PI/2; scene.add(floor); shootables.push(floor); obstacles.push(floor);
+  const grid = new THREE.GridHelper(ARENA, 35, 0x2c3b55, 0x25324a);
+  grid.position.y = 0.01; scene.add(grid);
+
+  // perimeter walls
+  const W = ARENA/2, wallC = 0x2a3850;
+  addBox(0,0,-W-1, ARENA+2,5,2, wallC);
+  addBox(0,0, W+1, ARENA+2,5,2, wallC);
+  addBox(-W-1,0,0, 2,5,ARENA+2, wallC);
+  addBox( W+1,0,0, 2,5,ARENA+2, wallC);
+
+  // centre structure
+  addBox(0,0,0, 6,2.2,6, 0x3b4c6b);
+  addBox(0,2.2,0, 3,1.6,3, 0x46597d);
+
+  // crates & cover (mirrored-ish layout)
+  const crate = 0x6b5436, crate2 = 0x7d6440;
+  addBox(-10,0,-10, 3,2.4,3, crate);  addBox(10,0,10, 3,2.4,3, crate);
+  addBox(-10,0, 10, 3,2.4,3, crate2); addBox(10,0,-10, 3,2.4,3, crate2);
+  addBox(-18,0, 0, 2.2,1.6,5, crate); addBox(18,0,0, 2.2,1.6,5, crate);
+  addBox(0,0,-18, 5,1.6,2.2, crate2); addBox(0,0,18, 5,1.6,2.2, crate2);
+  addBox(-25,0,-12, 2.4,3.2,2.4, 0x50607f); addBox(25,0,12, 2.4,3.2,2.4, 0x50607f);
+  addBox(-25,0, 12, 2.4,2,2.4, crate);      addBox(25,0,-12, 2.4,2,2.4, crate);
+  addBox(-6,0,-24, 4,2,2, crate2); addBox(6,0,24, 4,2,2, crate2);
+  addBox(-14,0,-20, 2,1.2,2, crate); addBox(14,0,20, 2,1.2,2, crate);
+  addBox(-14,0, 20, 2,1.2,2, crate); addBox(14,0,-20, 2,1.2,2, crate);
+
+  // low platforms in corners
+  addBox(-28,0,-28, 8,1.1,8, 0x33415d); addBox(28,0,28, 8,1.1,8, 0x33415d);
+  addBox(-28,0, 28, 8,1.1,8, 0x33415d); addBox(28,0,-28, 8,1.1,8, 0x33415d);
+
+  // pillars
+  [[-20,-26],[20,26],[-26,20],[26,-20]].forEach(([x,z]) =>
+    addBox(x,0,z, 1.4,4.5,1.4, 0x46597d));
+}
+
+/* ---------------- avatars ---------------- */
+function nameSprite(text, color) {
+  const cv = document.createElement('canvas'); cv.width=256; cv.height=64;
+  const g = cv.getContext('2d');
+  g.font = 'bold 34px Segoe UI, sans-serif'; g.textAlign='center'; g.textBaseline='middle';
+  g.fillStyle='rgba(10,14,22,.55)';
+  const w = Math.min(248, g.measureText(text).width + 26);
+  g.beginPath(); g.roundRect ? g.roundRect(128-w/2, 8, w, 48, 10) : g.rect(128-w/2,8,w,48); g.fill();
+  g.fillStyle = color; g.fillText(text, 128, 34);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map:new THREE.CanvasTexture(cv), depthTest:false }));
+  sp.scale.set(2.2, 0.55, 1); sp.position.y = 2.25;
+  return sp;
+}
+
+function makeAvatar(id, name, colorHex) {
+  const col = new THREE.Color(colorHex);
+  const dark = col.clone().multiplyScalar(0.55);
+  const g = new THREE.Group();
+  const mat  = new THREE.MeshLambertMaterial({ color: col });
+  const matD = new THREE.MeshLambertMaterial({ color: dark });
+  const matG = new THREE.MeshLambertMaterial({ color: 0x222831 });
+
+  const mk = (geo, m, x,y,z, head=false) => {
+    const mesh = new THREE.Mesh(geo, m);
+    mesh.position.set(x,y,z);
+    mesh.userData.pid = id; if (head) mesh.userData.head = true;
+    g.add(mesh); shootables.push(mesh);
+    return mesh;
+  };
+  mk(new THREE.BoxGeometry(0.62,0.72,0.36), mat, 0,1.03,0);            // torso
+  const head = mk(new THREE.BoxGeometry(0.4,0.38,0.4), mat, 0,1.58,0, true);
+  mk(new THREE.BoxGeometry(0.3,0.08,0.42), matG, 0,1.6,-0.06);          // visor
+  mk(new THREE.BoxGeometry(0.24,0.67,0.3), matD, -0.17,0.335,0);        // legs
+  mk(new THREE.BoxGeometry(0.24,0.67,0.3), matD,  0.17,0.335,0);
+  mk(new THREE.BoxGeometry(0.16,0.55,0.26), matD, -0.4,1.05,0);         // arms
+  mk(new THREE.BoxGeometry(0.16,0.55,0.26), matD,  0.4,1.05,0);
+  const gun = mk(new THREE.BoxGeometry(0.1,0.13,0.72), matG, 0.3,1.25,-0.38); // gun fwd (-Z is facing dir)
+  const sp = nameSprite(name, colorHex); g.add(sp);
+  scene.add(g);
+  return { group:g, head, gun, sprite:sp };
+}
+
+function removeAvatar(av) {
+  av.group.traverse(o => { const i = shootables.indexOf(o); if (i>=0) shootables.splice(i,1); });
+  scene.remove(av.group);
+}
+
+/* ---------------- tracers / fx ---------------- */
+const tracers = [];
+function tracer(from, to, color=0xffe08a) {
+  const geo = new THREE.BufferGeometry().setFromPoints([from, to]);
+  const line = new THREE.Line(geo, new THREE.LineBasicMaterial({ color, transparent:true, opacity:0.9 }));
+  scene.add(line); tracers.push({ line, t: 0.1 });
+}
+function updateTracers(dt) {
+  for (let i=tracers.length-1;i>=0;i--) {
+    const t = tracers[i]; t.t -= dt;
+    t.line.material.opacity = Math.max(0, t.t/0.1);
+    if (t.t<=0){ scene.remove(t.line); t.line.geometry.dispose(); t.line.material.dispose(); tracers.splice(i,1); }
+  }
+}
+
+/* ---------------- game state ---------------- */
+let myId = null, myName = 'Player', myColor = COLORS[0];
+let isHost = false, peer = null, hostConn = null;
+const conns = {};              // host: peerId -> DataConnection
+const players = {};            // id -> remote/bot player record
+let roomCode = '';
+let running = false;
+
+const me = {
+  pos: new THREE.Vector3(0, 0, -28),
+  vel: new THREE.Vector3(),
+  yaw: 0, pitch: 0, onGround: true,
+  hp: 100, dead: false,
+  ammo: MAG_SIZE, reserve: RESERVE_MAX, reloading: false,
+  lastShot: 0, kills: 0, deaths: 0,
+  thirdPerson: false,
+};
+
+/* ---------------- input ---------------- */
+const keys = {};
+let mouseDown = false, locked = false;
+
+function setupInput() {
+  const cv = $('c');
+  addEventListener('keydown', e => {
+    if (!running) return;
+    keys[e.code] = true;
+    if (e.code === 'Tab') { e.preventDefault(); $('board').style.display='block'; refreshBoard(); }
+    if (e.code === 'KeyV') me.thirdPerson = !me.thirdPerson;
+    if (e.code === 'KeyR') startReload();
+    if (e.code === 'KeyB' && isHost) addBot();
+  });
+  addEventListener('keyup', e => {
+    keys[e.code] = false;
+    if (e.code === 'Tab') $('board').style.display='none';
+  });
+  cv.addEventListener('mousedown', e => {
+    if (!running) return;
+    if (!locked) { cv.requestPointerLock(); return; }
+    if (e.button === 0) mouseDown = true;
+  });
+  addEventListener('mouseup', e => { if (e.button===0) mouseDown = false; });
+  document.addEventListener('pointerlockchange', () => {
+    locked = document.pointerLockElement === cv;
+    $('lockHint').style.display = (running && !locked) ? 'block' : 'none';
+    if (!locked) mouseDown = false;
+  });
+  addEventListener('mousemove', e => {
+    if (!locked || me.dead) return;
+    me.yaw   -= e.movementX * 0.0022;
+    me.pitch -= e.movementY * 0.0022;
+    me.pitch = Math.max(-1.45, Math.min(1.45, me.pitch));
+  });
+  addEventListener('beforeunload', () => { try { peer && peer.destroy(); } catch(e){} });
+}
+
+/* ---------------- movement & collision ---------------- */
+function collideAxis(pos, axis) {
+  // player AABB (feet origin)
+  const minX = pos.x-PLAYER_R, maxX = pos.x+PLAYER_R;
+  const minZ = pos.z-PLAYER_R, maxZ = pos.z+PLAYER_R;
+  const minY = pos.y, maxY = pos.y+PLAYER_H;
+  for (const c of colliders) {
+    if (maxX<=c.min.x || minX>=c.max.x || maxZ<=c.min.z || minZ>=c.max.z || maxY<=c.min.y || minY>=c.max.y) continue;
+    if (axis==='x') pos.x = (pos.x < (c.min.x+c.max.x)/2) ? c.min.x-PLAYER_R : c.max.x+PLAYER_R;
+    if (axis==='z') pos.z = (pos.z < (c.min.z+c.max.z)/2) ? c.min.z-PLAYER_R : c.max.z+PLAYER_R;
+    if (axis==='y') {
+      if (me.vel.y <= 0 && minY < c.max.y && maxY > c.max.y) { pos.y = c.max.y; me.vel.y = 0; me.onGround = true; }
+      else if (me.vel.y > 0) { pos.y = c.min.y - PLAYER_H; me.vel.y = 0; }
+      else { pos.y = c.max.y; me.vel.y = 0; me.onGround = true; }
+    }
+  }
+}
+
+function updateLocal(dt) {
+  if (me.dead) return;
+  const sp = keys['ShiftLeft']||keys['ShiftRight'] ? SPRINT : WALK;
+  let fx = 0, fz = 0;
+  if (keys['KeyW']) fz += 1; if (keys['KeyS']) fz -= 1;
+  if (keys['KeyA']) fx -= 1; if (keys['KeyD']) fx += 1;
+  const len = Math.hypot(fx,fz) || 1;
+  const sin = Math.sin(me.yaw), cos = Math.cos(me.yaw);
+  const vx = (fx*cos - fz*sin) * sp/len;
+  const vz = (-fx*sin - fz*cos) * sp/len;
+
+  if ((keys['Space']) && me.onGround) { me.vel.y = JUMP_V; me.onGround = false; }
+  me.vel.y += GRAVITY*dt;
+
+  me.onGround = false;
+  me.pos.x += vx*dt;              collideAxis(me.pos,'x');
+  me.pos.z += vz*dt;              collideAxis(me.pos,'z');
+  me.pos.y += me.vel.y*dt;
+  if (me.pos.y <= 0) { me.pos.y = 0; me.vel.y = 0; me.onGround = true; }
+  else collideAxis(me.pos,'y');
+
+  // keep inside arena just in case
+  const L = ARENA/2 - 0.5;
+  me.pos.x = Math.max(-L, Math.min(L, me.pos.x));
+  me.pos.z = Math.max(-L, Math.min(L, me.pos.z));
+
+  // shooting
+  if (mouseDown && locked) tryShoot();
+}
+
+/* ---------------- camera ---------------- */
+const _dir = new THREE.Vector3(), _camRay = new THREE.Raycaster();
+function updateCamera() {
+  const eye = new THREE.Vector3(me.pos.x, me.pos.y+EYE, me.pos.z);
+  camera.rotation.order = 'YXZ';
+  camera.rotation.y = me.yaw; camera.rotation.x = me.pitch; camera.rotation.z = 0;
+  if (!me.thirdPerson) { camera.position.copy(eye); }
+  else {
+    camera.getWorldDirection(_dir); // after rotation set? ensure matrix
+    _dir.set(-Math.sin(me.yaw)*Math.cos(me.pitch), Math.sin(me.pitch), -Math.cos(me.yaw)*Math.cos(me.pitch));
+    let dist = 4.4;
+    _camRay.set(eye, _dir.clone().negate());
+    const hits = _camRay.intersectObjects(obstacles, false);
+    if (hits.length && hits[0].distance < dist) dist = Math.max(0.5, hits[0].distance-0.3);
+    camera.position.copy(eye).addScaledVector(_dir, -dist).add(new THREE.Vector3(0,0.35,0));
+  }
+  if (myAvatar) {
+    myAvatar.group.visible = me.thirdPerson && !me.dead;
+    myAvatar.group.position.copy(me.pos);
+    myAvatar.group.rotation.y = me.yaw;
+  }
+}
+
+/* ---------------- shooting ---------------- */
+const _ray = new THREE.Raycaster();
+function viewDir() {
+  return new THREE.Vector3(
+    -Math.sin(me.yaw)*Math.cos(me.pitch),
+     Math.sin(me.pitch),
+    -Math.cos(me.yaw)*Math.cos(me.pitch));
+}
+
+function tryShoot() {
+  const now = performance.now();
+  if (me.dead || me.reloading || now - me.lastShot < FIRE_MS) return;
+  if (me.ammo <= 0) { startReload(); return; }
+  me.lastShot = now; me.ammo--;
+  updateAmmoHUD(); sfxShoot();
+
+  const origin = new THREE.Vector3(me.pos.x, me.pos.y+EYE, me.pos.z);
+  const dir = viewDir();
+  // small spread
+  dir.x += (Math.random()-0.5)*0.012; dir.y += (Math.random()-0.5)*0.012; dir.z += (Math.random()-0.5)*0.012;
+  dir.normalize();
+
+  _ray.set(origin, dir); _ray.far = RANGE;
+  const hits = _ray.intersectObjects(shootables, false)
+    .filter(h => h.object.userData.pid !== myId);
+  let end = origin.clone().addScaledVector(dir, RANGE);
+  if (hits.length) {
+    end = hits[0].point;
+    const pid = hits[0].object.userData.pid;
+    if (pid !== undefined && players[pid] && !players[pid].dead) {
+      const dmg = hits[0].object.userData.head ? DMG_HEAD : DMG_BODY;
+      showHitmark(); sfxHit();
+      sendToHost({ t:'hit', target: pid, dmg });
+    }
+  }
+  tracer(origin.clone().addScaledVector(dir,0.6).add(new THREE.Vector3(0,-0.12,0)), end);
+  relayShot(origin, end);
+}
+
+function startReload() {
+  if (me.reloading || me.ammo === MAG_SIZE || me.reserve <= 0 || me.dead) return;
+  me.reloading = true; sfxReload();
+  $('ammo').style.opacity = 0.45;
+  setTimeout(() => {
+    const need = MAG_SIZE - me.ammo, take = Math.min(need, me.reserve);
+    me.ammo += take; me.reserve -= take; me.reloading = false;
+    $('ammo').style.opacity = 1; updateAmmoHUD();
+  }, RELOAD_MS);
+}
+
+let hitmarkT = null;
+function showHitmark() {
+  $('hitmark').style.opacity = 1;
+  clearTimeout(hitmarkT);
+  hitmarkT = setTimeout(() => $('hitmark').style.opacity = 0, 120);
+}
+
+/* ---------------- HUD ---------------- */
+function updateAmmoHUD() { $('ammo').innerHTML = `${me.ammo} <small>/ ${me.reserve}</small>`; }
+function updateHpHUD() {
+  $('hpFill').style.width = Math.max(0,me.hp) + '%';
+  $('hpFill').style.background = me.hp > 50 ? 'linear-gradient(90deg,#27ae60,#6fd36f)'
+                        : me.hp > 25 ? 'linear-gradient(90deg,#e67e22,#f1c40f)'
+                                     : 'linear-gradient(90deg,#c0392b,#e74c3c)';
+  $('hpTxt').textContent = 'HP ' + Math.max(0,me.hp);
+}
+function flashDamage() {
+  const v = $('dmgVignette');
+  v.style.boxShadow = 'inset 0 0 120px 40px #ff0000aa';
+  setTimeout(() => v.style.boxShadow = 'inset 0 0 120px 40px #ff000000', 220);
+  sfxHurt();
+}
+function feed(killer, victim) {
+  const d = document.createElement('div');
+  d.className = 'feedItem';
+  d.innerHTML = `<span class="k">${esc(killer)}</span> ☠ <span class="d">${esc(victim)}</span>`;
+  $('feed').prepend(d);
+  setTimeout(() => d.remove(), 5500);
+}
+function centerMsg(txt, ms=2500) {
+  $('msgCenter').textContent = txt;
+  if (ms) setTimeout(() => { if ($('msgCenter').textContent===txt) $('msgCenter').textContent=''; }, ms);
+}
+function esc(s){ const d=document.createElement('div'); d.textContent=s; return d.innerHTML; }
+
+function nameOf(id) { return id===myId ? myName : (players[id] ? players[id].name : '???'); }
+function refreshBoard() {
+  const rows = [];
+  rows.push({ n:myName+' (you)', k:me.kills, d:me.deaths, c:myColor });
+  for (const id in players) rows.push({ n:players[id].name, k:players[id].kills, d:players[id].deaths, c:players[id].color });
+  rows.sort((a,b)=>b.k-a.k);
+  $('boardBody').innerHTML = rows.map(r =>
+    `<tr><td style="color:${r.c}">${esc(r.n)}</td><td>${r.k}</td><td>${r.d}</td></tr>`).join('');
+  $('pCount').textContent = rows.length;
+}
+
+/* ---------------- remote players ---------------- */
+let myAvatar = null;
+
+function addPlayer(id, name, color, p) {
+  if (players[id]) return;
+  players[id] = {
+    name, color, hp: 100, kills: 0, deaths: 0, dead: false,
+    av: makeAvatar(id, name, color),
+    cur: { p: new THREE.Vector3(...(p||[0,0,0])), ry: 0 },
+    tgt: { p: new THREE.Vector3(...(p||[0,0,0])), ry: 0 },
+    bot: id.startsWith('BOT'),
+  };
+  players[id].av.group.position.copy(players[id].cur.p);
+  refreshBoard();
+}
+function removePlayer(id) {
+  const pl = players[id]; if (!pl) return;
+  removeAvatar(pl.av); delete players[id]; refreshBoard();
+}
+function lerpAngle(a, b, t) {
+  let d = b - a;
+  while (d > Math.PI) d -= Math.PI*2;
+  while (d < -Math.PI) d += Math.PI*2;
+  return a + d*t;
+}
+function updateRemotes(dt) {
+  const t = 1 - Math.exp(-dt*13);
+  for (const id in players) {
+    const pl = players[id];
+    pl.cur.p.lerp(pl.tgt.p, t);
+    pl.cur.ry = lerpAngle(pl.cur.ry, pl.tgt.ry, t);
+    pl.av.group.position.copy(pl.cur.p);
+    pl.av.group.rotation.y = pl.cur.ry;
+    pl.av.group.visible = !pl.dead;
+  }
+}
+
+/* ===========================================================
+   NETWORKING  (PeerJS)
+   Host = authority: relays states, applies damage, respawns.
+   =========================================================== */
+function sendToHost(msg) {
+  if (isHost) hostHandle(myId, msg);
+  else if (hostConn && hostConn.open) hostConn.send(msg);
+}
+function hostBroadcast(msg, exceptId=null) {
+  for (const pid in conns) if (pid !== exceptId && conns[pid].open) conns[pid].send(msg);
+}
+function relayShot(origin, end) {
+  const m = { t:'shoot', o:[+origin.x.toFixed(2),+origin.y.toFixed(2),+origin.z.toFixed(2)],
+                          e:[+end.x.toFixed(2),+end.y.toFixed(2),+end.z.toFixed(2)] };
+  sendToHost(m);
+}
+
+/* ------- host side ------- */
+function hostHandle(fromId, m) {
+  switch (m.t) {
+    case 'st': {
+      const pl = players[fromId]; if (!pl) return;
+      pl.tgt.p.set(m.p[0], m.p[1], m.p[2]); pl.tgt.ry = m.ry;
+      break;
+    }
+    case 'shoot':
+      if (fromId !== myId) drawRemoteShot(m);
+      hostBroadcast({ ...m, id: fromId }, fromId);
+      break;
+    case 'hit': applyHit(fromId, m.target, m.dmg); break;
+  }
+}
+
+function applyHit(byId, targetId, dmg) {
+  dmg = Math.min(Math.max(dmg|0, 0), DMG_HEAD);
+  const isMe = targetId === myId;
+  const rec = isMe ? me : players[targetId];
+  if (!rec || rec.dead) return;
+  rec.hp -= dmg;
+  hostBroadcast({ t:'hp', id: targetId, hp: rec.hp, by: byId });
+  if (isMe) { flashDamage(); updateHpHUD(); }
+  if (rec.hp <= 0) hostKill(targetId, byId);
+}
+
+function hostKill(victimId, killerId) {
+  const vRec = victimId === myId ? me : players[victimId];
+  const kRec = killerId === myId ? me : players[killerId];
+  vRec.dead = true; vRec.deaths++;
+  if (kRec && kRec !== vRec) kRec.kills++;
+  hostBroadcast({ t:'die', id: victimId, by: killerId });
+  onDie(victimId, killerId);
+  broadcastScores();
+  setTimeout(() => {
+    const p = SPAWNS[Math.floor(Math.random()*SPAWNS.length)];
+    hostBroadcast({ t:'spawn', id: victimId, p });
+    onSpawn(victimId, p);
+  }, RESPAWN_MS);
+}
+
+function broadcastScores() {
+  const sc = { [myId]: [me.kills, me.deaths] };
+  for (const id in players) sc[id] = [players[id].kills, players[id].deaths];
+  hostBroadcast({ t:'score', sc });
+  refreshBoard();
+}
+
+function hostStart() {
+  isHost = true;
+  tryHostWithCode(0);
+}
+function genCode() { return String(Math.floor(10000 + Math.random()*90000)); }
+function tryHostWithCode(attempt) {
+  if (attempt > 3) { menuFail('Could not reserve a room. Check your internet and retry.'); return; }
+  roomCode = genCode();
+  peer = new Peer(ROOM_PREFIX + roomCode, { debug: 1 });
+  peer.on('open', id => { myId = id; enterGame(); });
+  peer.on('error', err => {
+    if (err.type === 'unavailable-id') { peer.destroy(); tryHostWithCode(attempt+1); }
+    else if (!running) menuFail('Network error: ' + err.type);
+  });
+  peer.on('connection', conn => {
+    conn.on('open', () => {
+      conn.on('data', m => {
+        if (m && m.t === 'join') {
+          conns[conn.peer] = conn;
+          const spawn = SPAWNS[(Object.keys(players).length+1) % SPAWNS.length];
+          addPlayer(conn.peer, String(m.name).slice(0,12) || 'Player', m.color, spawn);
+          players[conn.peer].tgt.p.set(...spawn);
+          // current world snapshot for the newcomer
+          const snapshot = { [myId]: { name: myName, color: myColor, p: [me.pos.x,me.pos.y,me.pos.z] } };
+          for (const id in players) if (id !== conn.peer)
+            snapshot[id] = { name: players[id].name, color: players[id].color,
+                             p: [players[id].cur.p.x, players[id].cur.p.y, players[id].cur.p.z] };
+          conn.send({ t:'welcome', you: conn.peer, spawn, players: snapshot });
+          hostBroadcast({ t:'padd', id: conn.peer, name: players[conn.peer].name, color: m.color, p: spawn }, conn.peer);
+          broadcastScores(); centerMsg(players[conn.peer].name + ' joined');
+        } else hostHandle(conn.peer, m);
+      });
+      conn.on('close', () => {
+        delete conns[conn.peer];
+        if (players[conn.peer]) { centerMsg(players[conn.peer].name + ' left'); removePlayer(conn.peer); }
+        hostBroadcast({ t:'prem', id: conn.peer });
+      });
+    });
+  });
+}
+
+/* ------- client side ------- */
+function clientStart(code) {
+  isHost = false;
+  peer = new Peer({ debug: 1 });
+  let joined = false;
+  peer.on('open', () => {
+    hostConn = peer.connect(ROOM_PREFIX + code, { reliable: true });
+    const failT = setTimeout(() => { if (!joined) menuFail('Room ' + code + ' not found.'); }, 8000);
+    hostConn.on('open', () => hostConn.send({ t:'join', name: myName, color: myColor }));
+    hostConn.on('data', m => {
+      if (m.t === 'welcome' && !joined) {
+        joined = true; clearTimeout(failT);
+        myId = m.you; roomCode = code;
+        me.pos.set(...m.spawn);
+        for (const id in m.players) addPlayer(id, m.players[id].name, m.players[id].color, m.players[id].p);
+        enterGame();
+      } else clientHandle(m);
+    });
+    hostConn.on('close', () => {
+      if (running) { centerMsg('Host left — room closed. Press F5 for menu.', 0); running = false; document.exitPointerLock(); }
+      else menuFail('Could not join room ' + code + '.');
+    });
+  });
+  peer.on('error', err => {
+    if (err.type === 'peer-unavailable') menuFail('Room ' + code + ' not found.');
+    else if (!running) menuFail('Network error: ' + err.type);
+  });
+}
+
+function clientHandle(m) {
+  switch (m.t) {
+    case 'snap':
+      for (const id in m.s) {
+        if (id === myId) continue;
+        const pl = players[id]; if (!pl) continue;
+        pl.tgt.p.set(m.s[id][0], m.s[id][1], m.s[id][2]); pl.tgt.ry = m.s[id][3];
+      }
+      break;
+    case 'padd': addPlayer(m.id, m.name, m.color, m.p); centerMsg(m.name + ' joined'); break;
+    case 'prem': if (players[m.id]) { centerMsg(players[m.id].name + ' left'); removePlayer(m.id); } break;
+    case 'shoot': drawRemoteShot(m); break;
+    case 'hp':
+      if (m.id === myId) { me.hp = m.hp; flashDamage(); updateHpHUD(); }
+      else if (players[m.id]) players[m.id].hp = m.hp;
+      break;
+    case 'die': onDie(m.id, m.by); break;
+    case 'spawn': onSpawn(m.id, m.p); break;
+    case 'score':
+      for (const id in m.sc) {
+        if (id === myId) { me.kills = m.sc[id][0]; me.deaths = m.sc[id][1]; }
+        else if (players[id]) { players[id].kills = m.sc[id][0]; players[id].deaths = m.sc[id][1]; }
+      }
+      refreshBoard();
+      break;
+  }
+}
+
+function drawRemoteShot(m) {
+  tracer(new THREE.Vector3(...m.o), new THREE.Vector3(...m.e), 0xff9a5a);
+  blip(700, .05, 'square', .02, -400); // distant shot
+}
+
+/* ------- shared death/spawn ------- */
+function onDie(id, by) {
+  feed(nameOf(by), nameOf(id));
+  if (id === myId) {
+    me.dead = true; me.hp = 0; updateHpHUD(); sfxDie();
+    $('deadScreen').style.display = 'flex';
+    $('deadTxt').textContent = 'Eliminated by ' + nameOf(by) + ' — respawning…';
+  } else if (players[id]) {
+    players[id].dead = true; sfxDie();
+  }
+}
+function onSpawn(id, p) {
+  if (id === myId) {
+    me.dead = false; me.hp = 100; me.ammo = MAG_SIZE; me.reserve = RESERVE_MAX;
+    me.pos.set(p[0], p[1], p[2]); me.vel.set(0,0,0);
+    updateHpHUD(); updateAmmoHUD();
+    $('deadScreen').style.display = 'none'; sfxSpawn();
+  } else if (players[id]) {
+    players[id].dead = false; players[id].hp = 100;
+    players[id].cur.p.set(p[0],p[1],p[2]); players[id].tgt.p.copy(players[id].cur.p);
+  }
+}
+
+/* ---------------- bots (host only) ---------------- */
+let botN = 0;
+const _botRay = new THREE.Raycaster();
+function addBot() {
+  if (!isHost) return;
+  botN++;
+  const id = 'BOT' + botN;
+  const color = COLORS[(botN+3) % COLORS.length];
+  const p = SPAWNS[(botN*3) % SPAWNS.length];
+  addPlayer(id, 'Bot ' + botN, color, p);
+  const b = players[id];
+  b.wp = randWaypoint(); b.nextShot = 0; b.nextThink = 0;
+  hostBroadcast({ t:'padd', id, name: b.name, color, p });
+  broadcastScores(); centerMsg('Bot ' + botN + ' joined');
+}
+function randWaypoint() {
+  for (let i=0;i<20;i++) {
+    const x = (Math.random()-0.5)*(ARENA-10), z = (Math.random()-0.5)*(ARENA-10);
+    if (!pointInCollider(x, z)) return new THREE.Vector3(x, 0, z);
+  }
+  return new THREE.Vector3(0,0,-20);
+}
+function pointInCollider(x, z) {
+  for (const c of colliders)
+    if (x > c.min.x-0.6 && x < c.max.x+0.6 && z > c.min.z-0.6 && z < c.max.z+0.6 && c.min.y < 1) return true;
+  return false;
+}
+function botLOS(from, to) {
+  const d = to.clone().sub(from), dist = d.length();
+  _botRay.set(from, d.normalize()); _botRay.far = dist;
+  return _botRay.intersectObjects(obstacles, false).length === 0;
+}
+function updateBots(dt, now) {
+  if (!isHost) return;
+  for (const id in players) {
+    const b = players[id]; if (!b.bot || b.dead) continue;
+    // nearest living target (host player or other players)
+    let best = null, bestD = 45;
+    const cand = [{ id: myId, p: me.pos, dead: me.dead }];
+    for (const pid in players) if (pid!==id && !players[pid].bot)
+      cand.push({ id: pid, p: players[pid].cur.p, dead: players[pid].dead });
+    for (const pid in players) if (pid!==id && players[pid].bot)
+      cand.push({ id: pid, p: players[pid].cur.p, dead: players[pid].dead });
+    for (const c of cand) {
+      if (c.dead) continue;
+      const d = c.p.distanceTo(b.cur.p);
+      if (d < bestD) { bestD = d; best = c; }
+    }
+    const eye = b.cur.p.clone().add(new THREE.Vector3(0, 1.5, 0));
+    let engaged = false;
+    if (best) {
+      const tEye = best.p.clone().add(new THREE.Vector3(0, 1.3, 0));
+      if (botLOS(eye, tEye)) {
+        engaged = true;
+        b.tgt.ry = Math.atan2(-(tEye.x-eye.x), -(tEye.z-eye.z));
+        if (now > b.nextShot) {
+          b.nextShot = now + 420 + Math.random()*300;
+          // aim with error
+          const aim = tEye.clone();
+          aim.x += (Math.random()-0.5)*1.5; aim.y += (Math.random()-0.5)*1.2; aim.z += (Math.random()-0.5)*1.5;
+          const dir = aim.sub(eye).normalize();
+          _botRay.set(eye, dir); _botRay.far = 60;
+          const hits = _botRay.intersectObjects(shootables, false).filter(h => h.object.userData.pid !== id);
+          let end = eye.clone().addScaledVector(dir, 60);
+          const shotMsg = { t:'shoot', id, o:[eye.x,eye.y,eye.z], e:null };
+          if (hits.length) {
+            end = hits[0].point;
+            const pid = hits[0].object.userData.pid;
+            if (pid !== undefined) applyHit(id, pid, hits[0].object.userData.head ? DMG_HEAD : DMG_BODY);
+          }
+          shotMsg.e = [end.x, end.y, end.z];
+          hostBroadcast(shotMsg);
+          drawRemoteShot(shotMsg);
+        }
+      }
+    }
+    // movement: strafe when engaged, else wander
+    let dest = b.wp;
+    if (engaged && bestD < 10) dest = null; // hold ground close up
+    else if (engaged) dest = best.p;
+    if (!engaged && (now > b.nextThink || b.cur.p.distanceTo(b.wp) < 2)) {
+      b.wp = randWaypoint(); b.nextThink = now + 6000; dest = b.wp;
+    }
+    if (dest) {
+      const d = dest.clone().sub(b.cur.p); d.y = 0;
+      if (d.length() > 1.5) {
+        d.normalize();
+        const step = d.multiplyScalar(4.2*dt);
+        const nx = b.cur.p.x + step.x, nz = b.cur.p.z + step.z;
+        if (!pointInCollider(nx, nz)) { b.cur.p.x = nx; b.cur.p.z = nz; }
+        else b.wp = randWaypoint();
+        if (!engaged) b.tgt.ry = Math.atan2(-step.x, -step.z);
+      }
+      b.tgt.p.copy(b.cur.p);
+    }
+  }
+}
+
+/* ---------------- net tick ---------------- */
+setInterval(() => {
+  if (!running || !myId) return;
+  if (isHost) {
+    const s = { [myId]: [+me.pos.x.toFixed(2), +me.pos.y.toFixed(2), +me.pos.z.toFixed(2), +me.yaw.toFixed(3)] };
+    for (const id in players)
+      s[id] = [+players[id].cur.p.x.toFixed(2), +players[id].cur.p.y.toFixed(2), +players[id].cur.p.z.toFixed(2), +players[id].tgt.ry.toFixed(3)];
+    hostBroadcast({ t:'snap', s });
+  } else if (hostConn && hostConn.open) {
+    hostConn.send({ t:'st', p:[+me.pos.x.toFixed(2), +me.pos.y.toFixed(2), +me.pos.z.toFixed(2)], ry:+me.yaw.toFixed(3) });
+  }
+}, NET_MS);
+
+/* ---------------- menu / flow ---------------- */
+function menuFail(txt) {
+  msgEl.textContent = txt;
+  $('btnHost').disabled = false; $('btnJoin').disabled = false; $('btnGo').disabled = false;
+  if (peer) { try { peer.destroy(); } catch(e){} peer = null; }
+}
+
+function enterGame() {
+  running = true;
+  menuEl.style.display = 'none';
+  hudEl.style.display = 'block';
+  $('roomCode').textContent = roomCode;
+  $('lockHint').style.display = 'block';
+  myAvatar = makeAvatar('__me__', myName, myColor);
+  // own meshes must not catch own bullets
+  myAvatar.group.traverse(o => { if (o.userData) o.userData.pid = myId; });
+  myAvatar.group.visible = false;
+  myAvatar.sprite.visible = false; // don't show own name tag
+  updateHpHUD(); updateAmmoHUD(); refreshBoard();
+  centerMsg(isHost ? 'Room ' + roomCode + ' created — share the code!' : 'Joined room ' + roomCode, 3500);
+  try { audio().resume(); } catch(e){}
+}
+
+function setupMenu() {
+  // colour swatches
+  COLORS.forEach((c, i) => {
+    const d = document.createElement('div');
+    d.className = 'swatch' + (i===0 ? ' sel' : '');
+    d.style.background = c;
+    d.onclick = () => {
+      document.querySelectorAll('.swatch').forEach(s => s.classList.remove('sel'));
+      d.classList.add('sel'); myColor = c;
+    };
+    $('colors').appendChild(d);
+  });
+  const savedName = localStorage.getItem('as3d_name');
+  if (savedName) $('nameInput').value = savedName;
+
+  const readName = () => {
+    myName = ($('nameInput').value.trim() || 'Player').slice(0,12);
+    try { localStorage.setItem('as3d_name', myName); } catch(e){}
+  };
+  $('btnHost').onclick = () => {
+    readName(); msgEl.textContent = 'Creating room…';
+    $('btnHost').disabled = true; $('btnJoin').disabled = true;
+    hostStart();
+  };
+  $('btnJoin').onclick = () => {
+    $('joinRow').style.display = 'flex'; $('codeInput').focus();
+  };
+  const go = () => {
+    const code = $('codeInput').value.trim();
+    if (!/^\d{5}$/.test(code)) { msgEl.textContent = 'Enter the 5-digit room code.'; return; }
+    readName(); msgEl.textContent = 'Joining room ' + code + '…';
+    $('btnHost').disabled = true; $('btnJoin').disabled = true; $('btnGo').disabled = true;
+    clientStart(code);
+  };
+  $('btnGo').onclick = go;
+  $('codeInput').addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
+}
+
+/* ---------------- main loop ---------------- */
+let lastT = performance.now();
+function loop() {
+  requestAnimationFrame(loop);
+  const now = performance.now();
+  const dt = Math.min((now - lastT)/1000, 0.05);
+  lastT = now;
+  if (running) {
+    updateLocal(dt);
+    updateRemotes(dt);
+    updateBots(dt, now);
+    updateCamera();
+    updateTracers(dt);
+  } else {
+    // idle menu spin
+    camera.position.set(Math.sin(now*0.0001)*30, 14, Math.cos(now*0.0001)*30);
+    camera.lookAt(0, 1, 0);
+  }
+  renderer.render(scene, camera);
+}
+
+/* ---------------- boot ---------------- */
+initScene();
+setupInput();
+setupMenu();
+loop();
