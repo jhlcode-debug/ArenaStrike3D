@@ -19,7 +19,7 @@ no game server needed, so it can be hosted free on GitHub Pages.
 |---|---|
 | WASD | Move |
 | Mouse | Aim / shoot (click canvas first to capture mouse) |
-| 1–4 | Switch weapon: Rifle / Pistol / Machine gun / Shotgun |
+| 1–6 | Switch weapon: Rifle / Pistol / Machine gun / Shotgun / Sniper / Rocket |
 | G | Throw grenade (3 per life) |
 | Space | Jump |
 | Shift | Sprint |
@@ -27,7 +27,7 @@ no game server needed, so it can be hosted free on GitHub Pages.
 | V | Toggle first / third person view |
 | M | Mute / unmute microphone |
 | Tab | Hold to show scoreboard |
-| B | Add a practice bot (host only) |
+| B | Add a practice bot (host only) — each bot favours a different weapon |
 
 ## Weapons
 
@@ -38,6 +38,7 @@ no game server needed, so it can be hosted free on GitHub Pages.
 | Machine gun | 11 / 22 | very fast | 50 | full auto, wide spread |
 | Shotgun | 8 pellets × 9 / 16 | slow | 6 | devastating up close, short range |
 | Sniper | 85 / 170 | very slow | 5 | right-click to scope; wildly inaccurate from the hip |
+| Rocket launcher | 105 splash | very slow | 4 | real projectile with a 5.5 m blast — can hurt you too |
 
 ## Game modes
 
@@ -46,6 +47,10 @@ The host picks the mode and kill limit (10 / 20 / 30) on the menu:
 - **Free for all** — first player to the kill limit wins.
 - **Red vs Blue** — players (and bots) are auto-balanced into teams, friendly
   fire is off, and the first team to reach the limit together wins.
+- **Gun Game** — everyone starts with the pistol and weapon switching is
+  locked: every 2 kills advances you to the next gun
+  (pistol → MG → shotgun → rifle → sniper → rocket). First through all six
+  weapons wins. Bots level up too.
 
 A win screen shows for a few seconds, then scores reset and a new match starts
 automatically. The bar under the room code shows the live match score.
