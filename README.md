@@ -38,6 +38,17 @@ no game server needed, so it can be hosted free on GitHub Pages.
 | Machine gun | 11 / 22 | very fast | 50 | full auto, wide spread |
 | Shotgun | 8 pellets × 9 / 16 | slow | 6 | devastating up close, short range |
 
+## Game modes
+
+The host picks the mode and kill limit (10 / 20 / 30) on the menu:
+
+- **Free for all** — first player to the kill limit wins.
+- **Red vs Blue** — players (and bots) are auto-balanced into teams, friendly
+  fire is off, and the first team to reach the limit together wins.
+
+A win screen shows for a few seconds, then scores reset and a new match starts
+automatically. The bar under the room code shows the live match score.
+
 ## Maps, pickups, grenades, mobile
 
 - **Two maps** — the host picks *Arena* or *Compound* on the menu; everyone who

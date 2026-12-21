@@ -49,6 +49,24 @@ function blip(freq, dur, type='square', vol=0.08, slide=0) {
     o.connect(g).connect(ctx.destination); o.start(); o.stop(ctx.currentTime+dur);
   } catch(e){}
 }
+let _noiseBuf = null;
+function noiseBurst(dur, vol, freq) {
+  try {
+    const ctx = audio();
+    if (!_noiseBuf) {
+      _noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 0.4 | 0, ctx.sampleRate);
+      const d = _noiseBuf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    }
+    const src = ctx.createBufferSource(); src.buffer = _noiseBuf;
+    const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = freq;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(vol, ctx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + dur);
+    src.connect(f); f.connect(g); g.connect(ctx.destination);
+    src.start(); src.stop(ctx.currentTime + dur);
+  } catch(e){}
+}
 const sfxShoot  = () => blip(880, .07, 'square', .05, -600);
 const sfxHit    = () => blip(1400,.06, 'sine',   .09);
 const sfxHurt   = () => blip(190, .18, 'sawtooth',.09, -80);
@@ -78,6 +96,20 @@ function initScene() {
   sun.position.set(30, 60, 20);
   scene.add(sun);
 
+  // night sky: stars + moon (unaffected by fog)
+  const starPos = [];
+  for (let i = 0; i < 260; i++) {
+    const a = Math.random()*Math.PI*2, e = Math.random()*Math.PI*0.48 + 0.04, r = 220;
+    starPos.push(Math.cos(a)*Math.cos(e)*r, Math.sin(e)*r, Math.sin(a)*Math.cos(e)*r);
+  }
+  const sg = new THREE.BufferGeometry();
+  sg.setAttribute('position', new THREE.Float32BufferAttribute(starPos, 3));
+  scene.add(new THREE.Points(sg, new THREE.PointsMaterial({ color: 0x8fa8cc, size: 1.6, sizeAttenuation: false, fog: false })));
+  const moon = new THREE.Mesh(new THREE.SphereGeometry(7, 12, 10),
+    new THREE.MeshBasicMaterial({ color: 0xe8eeff, fog: false }));
+  moon.position.set(95, 85, -150); scene.add(moon);
+
+  makeViewModel();
   buildBase();
   loadMap(0);
   addEventListener('resize', () => {
@@ -296,9 +328,80 @@ function updateTracers(dt) {
   }
 }
 
+/* ---------------- particles ---------------- */
+const parts = [];
+const partGeo = new THREE.BoxGeometry(0.08, 0.08, 0.08);
+const partMats = {};
+function partMat(color) {
+  if (!partMats[color]) partMats[color] = new THREE.MeshBasicMaterial({ color });
+  return partMats[color];
+}
+function burst(pos, color, n, speed, life = 0.6, up = 3) {
+  for (let i = 0; i < n; i++) {
+    if (parts.length > 90) return;
+    const m = new THREE.Mesh(partGeo, partMat(color));
+    m.position.copy(pos);
+    parts.push({ m, v: new THREE.Vector3((Math.random()-0.5)*speed, Math.random()*up, (Math.random()-0.5)*speed),
+                 t: life * (0.5 + Math.random()*0.7) });
+    scene.add(m);
+  }
+}
+function updateParts(dt) {
+  for (let i = parts.length - 1; i >= 0; i--) {
+    const p = parts[i]; p.t -= dt;
+    p.v.y += GRAVITY * 0.45 * dt;
+    p.m.position.addScaledVector(p.v, dt);
+    if (p.m.position.y < 0.04) { p.m.position.y = 0.04; p.v.y = Math.abs(p.v.y) * 0.4; p.v.x *= 0.8; p.v.z *= 0.8; }
+    if (p.t <= 0) { scene.remove(p.m); parts.splice(i, 1); }
+  }
+}
+
+/* ---------------- first-person viewmodel ---------------- */
+let viewModel = null, vmFlash = null, vmKick = 0, vmMove = 0, bobPhase = 0, flashUntil = 0;
+function makeViewModel() {
+  viewModel = new THREE.Group();
+  const matA = new THREE.MeshLambertMaterial({ color: 0x2a313d });
+  const matB = new THREE.MeshLambertMaterial({ color: 0x404b61 });
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.11, 0.4), matA);
+  const barrel = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.045, 0.32), matB);
+  barrel.position.set(0, 0.025, -0.32);
+  const grip = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.13, 0.08), matB);
+  grip.position.set(0, -0.1, 0.1); grip.rotation.x = 0.35;
+  vmFlash = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 0.12),
+    new THREE.MeshBasicMaterial({ color: 0xffd98a }));
+  vmFlash.position.set(0, 0.025, -0.52); vmFlash.visible = false; vmFlash.rotation.z = Math.PI/4;
+  viewModel.add(body, barrel, grip, vmFlash);
+  viewModel.position.set(0.27, -0.23, -0.46);
+  camera.add(viewModel);
+  scene.add(camera);
+}
+function setVMWeapon() {
+  if (!viewModel) return;
+  const gs = WEAPONS[me.weapon].gunScale;
+  viewModel.scale.set(1 + (gs[0]-1)*0.35, 1 + (gs[1]-1)*0.35, 1 + (gs[2]-1)*0.5);
+}
+function updateViewModel(dt, now) {
+  if (!viewModel) return;
+  viewModel.visible = running && !me.thirdPerson && !me.dead;
+  if (!viewModel.visible) return;
+  bobPhase += dt * 9.5 * vmMove;
+  vmKick *= Math.pow(0.0004, dt);
+  viewModel.position.set(
+    0.27 + Math.sin(bobPhase) * 0.011 * vmMove,
+    -0.23 + Math.abs(Math.sin(bobPhase)) * 0.012 * vmMove,
+    -0.46 + vmKick);
+  vmFlash.visible = now < flashUntil;
+}
+
 /* ---------------- game state ---------------- */
 let myId = null, myName = 'Player', myColor = COLORS[0];
 let isHost = false, peer = null, hostConn = null;
+let gameMode = 'ffa', killLimit = 20, matchOver = false;
+let selectedMode = 'ffa', selectedLimit = 20;
+const TEAM_COLORS = { R: '#e74c3c', B: '#3498db' };
+const TEAM_NAMES  = { R: 'RED TEAM', B: 'BLUE TEAM' };
+function teamOf(id) { return id === myId ? me.team : (players[id] && players[id].team) || null; }
+function sameTeam(a, b) { return gameMode === 'team' && a !== b && teamOf(a) && teamOf(a) === teamOf(b); }
 const conns = {};              // host: peerId -> DataConnection
 const players = {};            // id -> remote/bot player record
 let roomCode = '';
@@ -309,7 +412,7 @@ const me = {
   vel: new THREE.Vector3(),
   yaw: 0, pitch: 0, onGround: true,
   hp: 100, dead: false,
-  nades: 3,
+  nades: 3, team: null,
   weapon: 0,
   mags: WEAPONS.map(w => ({ a: w.mag, r: w.reserve })),
   reloading: false, reloadTimer: null,
@@ -388,7 +491,7 @@ function collideAxis(pos, axis) {
 }
 
 function updateLocal(dt) {
-  if (me.dead) return;
+  if (me.dead || matchOver) return;
   const sp = keys['ShiftLeft']||keys['ShiftRight'] ? SPRINT : WALK;
   let fx = 0, fz = 0;
   if (keys['KeyW']) fz += 1; if (keys['KeyS']) fz -= 1;
@@ -401,6 +504,13 @@ function updateLocal(dt) {
 
   if ((keys['Space']) && me.onGround) { me.vel.y = JUMP_V; me.onGround = false; }
   me.vel.y += GRAVITY*dt;
+
+  // viewmodel bob + footsteps
+  vmMove = (Math.abs(fx) + Math.abs(fz)) > 0.05 && me.onGround ? Math.min(1, sp / SPRINT + 0.3) : 0;
+  if (vmMove > 0) {
+    me.stepAcc = (me.stepAcc || 0) + dt * (sp === SPRINT ? 1.45 : 1);
+    if (me.stepAcc > 0.38) { me.stepAcc = 0; blip(80 + Math.random()*28, .05, 'triangle', .03); }
+  } else me.stepAcc = 0.3;
 
   me.onGround = false;
   me.pos.x += vx*dt;              collideAxis(me.pos,'x');
@@ -471,6 +581,8 @@ function tryShoot() {
   me.lastShot = now; mag.a--;
   updateAmmoHUD();
   blip(W.sndF, W.pellets > 1 ? 0.16 : 0.07, 'square', 0.06, -W.sndF*0.7);
+  noiseBurst(W.pellets > 1 ? 0.28 : 0.06, 0.07, W.pellets > 1 ? 900 : 2800);
+  vmKick = 0.055; flashUntil = now + 45;
 
   const origin = new THREE.Vector3(me.pos.x, me.pos.y+EYE, me.pos.z);
   const dmgMap = {}, ends = [];
@@ -487,8 +599,9 @@ function tryShoot() {
     if (hits.length) {
       end = hits[0].point;
       const pid = hits[0].object.userData.pid;
-      if (pid !== undefined && players[pid] && !players[pid].dead)
+      if (pid !== undefined && players[pid] && !players[pid].dead && !sameTeam(myId, pid))
         dmgMap[pid] = (dmgMap[pid]||0) + (hits[0].object.userData.head ? W.hdmg : W.dmg);
+      else if (hits[0].object.userData.pid === undefined) burst(end, 0xffd27b, 3, 3, 0.35, 1.5);
     }
     tracer(origin.clone().addScaledVector(dir,0.6).add(new THREE.Vector3(0,-0.12,0)), end, W.tracer);
     ends.push([+end.x.toFixed(2), +end.y.toFixed(2), +end.z.toFixed(2)]);
@@ -522,6 +635,7 @@ function switchWeapon(i) {
   me.weapon = i;
   blip(650, .06, 'triangle', .05, 200);
   if (myAvatar) { const gs = WEAPONS[i].gunScale; myAvatar.gun.scale.set(gs[0], gs[1], gs[2]); }
+  setVMWeapon();
   updateAmmoHUD();
 }
 
@@ -533,7 +647,7 @@ const nades = [], booms = [];
 let shake = 0;
 
 function throwNade() {
-  if (me.dead || me.nades <= 0 || !running) return;
+  if (me.dead || me.nades <= 0 || !running || matchOver) return;
   me.nades--; updateNadeHUD();
   const o = new THREE.Vector3(me.pos.x, me.pos.y + EYE - 0.1, me.pos.z);
   const v = viewDir().multiplyScalar(16).add(new THREE.Vector3(0, 3.5, 0));
@@ -593,7 +707,8 @@ function explode(n) {
     new THREE.MeshBasicMaterial({ color: 0xffb36b, transparent: true, opacity: 0.8 }));
   mesh.position.copy(n.p); scene.add(mesh);
   booms.push({ mesh, t: 0.4 });
-  blip(70, .5, 'sawtooth', .22, -40); blip(200, .25, 'square', .1, -150);
+  burst(n.p.clone().add(new THREE.Vector3(0, 0.3, 0)), 0xff9a5a, 14, 8, 0.8, 6);
+  blip(70, .5, 'sawtooth', .22, -40); noiseBurst(0.55, 0.26, 500);
   const dCam = camera.position.distanceTo(n.p);
   if (dCam < 14) shake = Math.max(shake, 0.5 * (1 - dCam / 14));
   if (!n.mine) return;
@@ -601,7 +716,7 @@ function explode(n) {
   const cands = [{ id: myId, p: me.pos, dead: me.dead }];
   for (const id in players) cands.push({ id, p: players[id].cur.p, dead: players[id].dead });
   for (const c of cands) {
-    if (c.dead) continue;
+    if (c.dead || sameTeam(myId, c.id)) continue;
     const chest = c.p.clone().add(new THREE.Vector3(0, 1.0, 0));
     const d = chest.distanceTo(n.p);
     if (d < NADE_RADIUS && blastLOS(n.p, chest)) {
@@ -655,21 +770,31 @@ function esc(s){ const d=document.createElement('div'); d.textContent=s; return 
 function nameOf(id) { return id===myId ? myName : (players[id] ? players[id].name : '???'); }
 function refreshBoard() {
   const rows = [];
-  rows.push({ n:myName+' (you)', k:me.kills, d:me.deaths, c:myColor });
+  rows.push({ n:myName+' (you)', k:me.kills, d:me.deaths, c: me.team ? TEAM_COLORS[me.team] : myColor });
   for (const id in players) rows.push({ n:players[id].name, k:players[id].kills, d:players[id].deaths, c:players[id].color });
   rows.sort((a,b)=>b.k-a.k);
   $('boardBody').innerHTML = rows.map(r =>
     `<tr><td style="color:${r.c}">${esc(r.n)}</td><td>${r.k}</td><td>${r.d}</td></tr>`).join('');
   $('pCount').textContent = rows.length;
+  if (!running) return;
+  if (gameMode === 'team') {
+    $('matchTag').innerHTML =
+      `<span style="color:#ff8a8a">RED ${teamKillsTotal('R')}</span>&nbsp;·&nbsp;` +
+      `<span style="color:#7db8ff">${teamKillsTotal('B')} BLUE</span>&nbsp; first to ${killLimit}`;
+  } else {
+    const top = rows[0];
+    $('matchTag').textContent = `first to ${killLimit} kills` + (top && top.k > 0 ? ` — ${top.n.replace(' (you)','')} leads with ${top.k}` : '');
+  }
 }
 
 /* ---------------- remote players ---------------- */
 let myAvatar = null;
 
-function addPlayer(id, name, color, p) {
+function addPlayer(id, name, color, p, team) {
   if (players[id]) return;
+  if (team) color = TEAM_COLORS[team];
   players[id] = {
-    name, color, hp: 100, kills: 0, deaths: 0, dead: false,
+    name, color, team: team || null, hp: 100, kills: 0, deaths: 0, dead: false,
     av: makeAvatar(id, name, color),
     cur: { p: new THREE.Vector3(...(p||[0,0,0])), ry: 0 },
     tgt: { p: new THREE.Vector3(...(p||[0,0,0])), ry: 0 },
@@ -820,6 +945,7 @@ function hostHandle(fromId, m) {
 
 function applyHit(byId, targetId, dmg) {
   dmg = Math.min(Math.max(dmg|0, 0), MAX_HIT_DMG);
+  if (sameTeam(byId, targetId)) return;
   const isMe = targetId === myId;
   const rec = isMe ? me : players[targetId];
   if (!rec || rec.dead) return;
@@ -837,11 +963,63 @@ function hostKill(victimId, killerId) {
   hostBroadcast({ t:'die', id: victimId, by: killerId });
   onDie(victimId, killerId);
   broadcastScores();
+  checkWin();
   setTimeout(() => {
     const p = SPAWNS[Math.floor(Math.random()*SPAWNS.length)];
     hostBroadcast({ t:'spawn', id: victimId, p });
     onSpawn(victimId, p);
   }, RESPAWN_MS);
+}
+
+function assignTeam() {
+  let r = me.team === 'R' ? 1 : 0, b = me.team === 'B' ? 1 : 0;
+  for (const id in players) { if (players[id].team === 'R') r++; if (players[id].team === 'B') b++; }
+  return r <= b ? 'R' : 'B';
+}
+function teamKillsTotal(t) {
+  let k = me.team === t ? me.kills : 0;
+  for (const id in players) if (players[id].team === t) k += players[id].kills;
+  return k;
+}
+function checkWin() {
+  if (!isHost || matchOver) return;
+  let label = null;
+  if (gameMode === 'team') {
+    if (teamKillsTotal('R') >= killLimit) label = TEAM_NAMES.R;
+    else if (teamKillsTotal('B') >= killLimit) label = TEAM_NAMES.B;
+  } else {
+    if (me.kills >= killLimit) label = myName;
+    for (const id in players) if (players[id].kills >= killLimit) label = players[id].name;
+  }
+  if (label) {
+    hostBroadcast({ t:'win', label });
+    onWin(label);
+    setTimeout(hostResetMatch, 6500);
+  }
+}
+function hostResetMatch() {
+  const spawns = {}; let i = 0;
+  spawns[myId] = SPAWNS[i++ % SPAWNS.length];
+  for (const id in players) spawns[id] = SPAWNS[i++ % SPAWNS.length];
+  hostBroadcast({ t:'reset', spawns });
+  onReset(spawns);
+  broadcastScores();
+}
+function onWin(label) {
+  matchOver = true; mouseDown = false;
+  $('winTxt').textContent = label + ' WINS!';
+  $('winScreen').style.display = 'flex';
+  $('deadScreen').style.display = 'none';
+  blip(660,.18,'triangle',.1,200); setTimeout(()=>blip(880,.25,'triangle',.1,300), 180);
+}
+function onReset(spawns) {
+  matchOver = false;
+  $('winScreen').style.display = 'none';
+  me.kills = 0; me.deaths = 0;
+  for (const id in players) { players[id].kills = 0; players[id].deaths = 0; }
+  for (const id in spawns) onSpawn(id, spawns[id]);
+  refreshBoard();
+  centerMsg('New match — first to ' + killLimit + ' kills!', 3000);
 }
 
 function broadcastScores() {
@@ -853,6 +1031,8 @@ function broadcastScores() {
 
 function hostStart() {
   isHost = true;
+  gameMode = selectedMode; killLimit = selectedLimit;
+  me.team = gameMode === 'team' ? 'R' : null;
   tryHostWithCode(0);
 }
 function genCode() { return String(Math.floor(10000 + Math.random()*90000)); }
@@ -872,16 +1052,18 @@ function tryHostWithCode(attempt) {
         if (m && m.t === 'join') {
           conns[conn.peer] = conn;
           const spawn = SPAWNS[(Object.keys(players).length+1) % SPAWNS.length];
-          addPlayer(conn.peer, String(m.name).slice(0,12) || 'Player', m.color, spawn);
+          const team = gameMode === 'team' ? assignTeam() : null;
+          addPlayer(conn.peer, String(m.name).slice(0,12) || 'Player', m.color, spawn, team);
           players[conn.peer].tgt.p.set(...spawn);
           // current world snapshot for the newcomer
-          const snapshot = { [myId]: { name: myName, color: myColor, p: [me.pos.x,me.pos.y,me.pos.z] } };
+          const snapshot = { [myId]: { name: myName, color: myColor, team: me.team, p: [me.pos.x,me.pos.y,me.pos.z] } };
           for (const id in players) if (id !== conn.peer)
-            snapshot[id] = { name: players[id].name, color: players[id].color,
+            snapshot[id] = { name: players[id].name, color: players[id].color, team: players[id].team,
                              p: [players[id].cur.p.x, players[id].cur.p.y, players[id].cur.p.z] };
           conn.send({ t:'welcome', you: conn.peer, spawn, players: snapshot,
-                      map: mapIdx, pk: pickupState.map(s => s.active ? 1 : 0) });
-          hostBroadcast({ t:'padd', id: conn.peer, name: players[conn.peer].name, color: m.color, p: spawn }, conn.peer);
+                      map: mapIdx, mode: gameMode, limit: killLimit, team,
+                      pk: pickupState.map(s => s.active ? 1 : 0) });
+          hostBroadcast({ t:'padd', id: conn.peer, name: players[conn.peer].name, color: m.color, p: spawn, team }, conn.peer);
           broadcastScores(); centerMsg(players[conn.peer].name + ' joined');
         } else hostHandle(conn.peer, m);
       });
@@ -908,10 +1090,11 @@ function clientStart(code) {
       if (m.t === 'welcome' && !joined) {
         joined = true; clearTimeout(failT);
         myId = m.you; roomCode = code;
+        gameMode = m.mode || 'ffa'; killLimit = m.limit || 20; me.team = m.team || null;
         loadMap(m.map || 0);
         if (m.pk) m.pk.forEach((a, i) => { if (pickupState[i]) pickupState[i].active = !!a; });
         me.pos.set(...m.spawn);
-        for (const id in m.players) addPlayer(id, m.players[id].name, m.players[id].color, m.players[id].p);
+        for (const id in m.players) addPlayer(id, m.players[id].name, m.players[id].color, m.players[id].p, m.players[id].team);
         enterGame();
       } else clientHandle(m);
     });
@@ -935,7 +1118,9 @@ function clientHandle(m) {
         pl.tgt.p.set(m.s[id][0], m.s[id][1], m.s[id][2]); pl.tgt.ry = m.s[id][3]; pl.w = m.s[id][4] || 0;
       }
       break;
-    case 'padd': addPlayer(m.id, m.name, m.color, m.p); centerMsg(m.name + ' joined'); break;
+    case 'padd': addPlayer(m.id, m.name, m.color, m.p, m.team); centerMsg(m.name + ' joined'); break;
+    case 'win': onWin(m.label); break;
+    case 'reset': onReset(m.spawns); break;
     case 'prem': if (players[m.id]) { centerMsg(players[m.id].name + ' left'); voiceDrop(m.id); removePlayer(m.id); } break;
     case 'vnone': voiceCall(m.id); break;
     case 'shoot': drawRemoteShot(m); break;
@@ -961,13 +1146,22 @@ function clientHandle(m) {
 function drawRemoteShot(m) {
   const W = WEAPONS[m.w] || WEAPONS[0];
   const o = new THREE.Vector3(...m.o);
-  for (const e of m.e) tracer(o, new THREE.Vector3(...e), W.tracer);
+  for (const e of m.e) {
+    const end = new THREE.Vector3(...e);
+    tracer(o, end, W.tracer);
+    if (parts.length < 60) burst(end, 0xffd27b, 2, 2.5, 0.3, 1.2);
+  }
   blip(W.sndF * 0.8, .05, 'square', .02, -400); // distant shot
 }
 
 /* ------- shared death/spawn ------- */
 function onDie(id, by) {
   feed(nameOf(by), nameOf(id));
+  const pos = (id === myId ? me.pos : players[id] && players[id].cur.p);
+  if (pos) {
+    const col = id === myId ? (me.team ? TEAM_COLORS[me.team] : myColor) : players[id].color;
+    burst(pos.clone().add(new THREE.Vector3(0, 1.1, 0)), new THREE.Color(col).getHex(), 13, 6, 0.9, 5);
+  }
   if (id === myId) {
     me.dead = true; me.hp = 0; updateHpHUD(); sfxDie();
     $('deadScreen').style.display = 'flex';
@@ -1001,10 +1195,11 @@ function addBot() {
   const id = 'BOT' + botN;
   const color = COLORS[(botN+3) % COLORS.length];
   const p = SPAWNS[(botN*3) % SPAWNS.length];
-  addPlayer(id, 'Bot ' + botN, color, p);
+  const team = gameMode === 'team' ? assignTeam() : null;
+  addPlayer(id, 'Bot ' + botN, color, p, team);
   const b = players[id];
   b.wp = randWaypoint(); b.nextShot = 0; b.nextThink = 0;
-  hostBroadcast({ t:'padd', id, name: b.name, color, p });
+  hostBroadcast({ t:'padd', id, name: b.name, color, p, team });
   broadcastScores(); centerMsg('Bot ' + botN + ' joined');
 }
 function randWaypoint() {
@@ -1025,7 +1220,7 @@ function botLOS(from, to) {
   return _botRay.intersectObjects(obstacles, false).length === 0;
 }
 function updateBots(dt, now) {
-  if (!isHost) return;
+  if (!isHost || matchOver) return;
   for (const id in players) {
     const b = players[id]; if (!b.bot || b.dead) continue;
     // nearest living target (host player or other players)
@@ -1036,7 +1231,7 @@ function updateBots(dt, now) {
     for (const pid in players) if (pid!==id && players[pid].bot)
       cand.push({ id: pid, p: players[pid].cur.p, dead: players[pid].dead });
     for (const c of cand) {
-      if (c.dead) continue;
+      if (c.dead || sameTeam(id, c.id)) continue;
       const d = c.p.distanceTo(b.cur.p);
       if (d < bestD) { bestD = d; best = c; }
     }
@@ -1121,13 +1316,13 @@ function enterGame() {
   hudEl.style.display = 'block';
   $('roomCode').textContent = roomCode;
   $('lockHint').style.display = 'block';
-  myAvatar = makeAvatar('__me__', myName, myColor);
+  myAvatar = makeAvatar('__me__', myName, me.team ? TEAM_COLORS[me.team] : myColor);
   // own meshes must not catch own bullets
   myAvatar.group.traverse(o => { if (o.userData) o.userData.pid = myId; });
   myAvatar.group.visible = false;
   myAvatar.sprite.visible = false; // don't show own name tag
   me.yaw = Math.atan2(me.pos.x, me.pos.z); // face arena centre
-  updateHpHUD(); updateAmmoHUD(); updateNadeHUD(); refreshBoard();
+  updateHpHUD(); updateAmmoHUD(); updateNadeHUD(); setVMWeapon(); refreshBoard();
   if (IS_TOUCH) { $('touchUI').style.display = 'block'; $('lockHint').style.display = 'none'; }
   centerMsg(isHost ? 'Room ' + roomCode + ' created — share the code!' : 'Joined room ' + roomCode, 3500);
   try { audio().resume(); } catch(e){}
@@ -1146,13 +1341,16 @@ function setupMenu() {
     };
     $('colors').appendChild(d);
   });
-  // map choice (used when hosting)
-  document.querySelectorAll('.mapBtn').forEach(b => {
+  // map / mode / kill-limit choices (used when hosting)
+  const bindGroup = (sel, fn) => document.querySelectorAll(sel).forEach(b => {
     b.onclick = () => {
-      document.querySelectorAll('.mapBtn').forEach(x => x.classList.remove('sel'));
-      b.classList.add('sel'); selectedMap = +b.dataset.m;
+      document.querySelectorAll(sel).forEach(x => x.classList.remove('sel'));
+      b.classList.add('sel'); fn(b);
     };
   });
+  bindGroup('.mapBtn:not(.modeBtn):not(.limBtn)', b => selectedMap = +b.dataset.m);
+  bindGroup('.modeBtn', b => selectedMode = b.dataset.mode);
+  bindGroup('.limBtn',  b => selectedLimit = +b.dataset.l);
   const savedName = localStorage.getItem('as3d_name');
   if (savedName) $('nameInput').value = savedName;
 
@@ -1255,6 +1453,7 @@ function loop() {
     updateBots(dt, now);
     updateNades(dt, now);
     updateCamera();
+    updateViewModel(dt, now);
     updateTracers(dt);
   } else {
     // idle menu spin
@@ -1262,6 +1461,7 @@ function loop() {
     camera.lookAt(0, 1, 0);
   }
   updatePickups(dt, now);
+  updateParts(dt);
   renderer.render(scene, camera);
 }
 

@@ -57,6 +57,12 @@
   #ammo small { font-size:15px; color:#8699b5; }
   #roomTag { position:absolute; top:14px; left:50%; transform:translateX(-50%); background:#0d1420b0;
              border:1px solid #2a3850; border-radius:8px; padding:5px 16px; font-size:13px; color:#9fb4d4; }
+  #matchTag { position:absolute; top:50px; left:50%; transform:translateX(-50%); font-size:12px;
+              color:#9fb4d4; text-shadow:0 1px 4px #000; white-space:nowrap; }
+  #winScreen { position:absolute; inset:0; background:#101a30d9; display:none; align-items:center;
+               justify-content:center; flex-direction:column; }
+  #winScreen h2 { font-size:40px; color:#ffd27b; text-shadow:0 3px 12px #000; letter-spacing:2px; }
+  #winScreen p { color:#8699b5; margin-top:10px; }
   #roomTag b { color:#6fd3ff; letter-spacing:3px; }
   #feed { position:absolute; top:14px; right:18px; display:flex; flex-direction:column; gap:4px; align-items:flex-end; }
   .feedItem { background:#0d1420b0; border:1px solid #2a3850; border-radius:6px; padding:3px 10px; font-size:12.5px; }
@@ -123,6 +129,16 @@
       <button class="mapBtn sel" data-m="0">ARENA</button>
       <button class="mapBtn" data-m="1">COMPOUND</button>
     </div>
+    <label>MATCH (WHEN HOSTING)</label>
+    <div class="btnrow" style="margin-top:0">
+      <button class="mapBtn modeBtn sel" data-mode="ffa">FREE FOR ALL</button>
+      <button class="mapBtn modeBtn" data-mode="team">RED VS BLUE</button>
+    </div>
+    <div class="btnrow" style="margin-top:8px">
+      <button class="mapBtn limBtn" data-l="10">10 KILLS</button>
+      <button class="mapBtn limBtn sel" data-l="20">20 KILLS</button>
+      <button class="mapBtn limBtn" data-l="30">30 KILLS</button>
+    </div>
     <label class="voiceRow"><input type="checkbox" id="voiceChk" checked> Voice chat (uses your microphone, press M in-game to mute)</label>
     <div class="btnrow">
       <button id="btnHost">HOST GAME</button>
@@ -145,6 +161,7 @@
   <div id="xhair"></div>
   <div id="hitmark"></div>
   <div id="roomTag">ROOM <b id="roomCode">—</b> &nbsp;·&nbsp; <span id="pCount">1</span> player(s)</div>
+  <div id="matchTag"></div>
   <div id="feed"></div>
   <div id="msgCenter"></div>
   <div id="micTag"></div>
@@ -155,6 +172,7 @@
   </div>
   <div id="board"><h3>SCOREBOARD</h3><table><thead><tr><th>PLAYER</th><th>KILLS</th><th>DEATHS</th></tr></thead><tbody id="boardBody"></tbody></table></div>
   <div id="deadScreen"><h2>YOU DIED</h2><p id="deadTxt"></p></div>
+  <div id="winScreen"><h2 id="winTxt"></h2><p>next match starting…</p></div>
   <div id="lockHint">Click to capture mouse &amp; play</div>
 </div>
 
