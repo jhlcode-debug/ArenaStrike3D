@@ -101,6 +101,8 @@
   .voiceRow input { width:16px; height:16px; accent-color:#2f80ed; cursor:pointer; }
   .mapBtn, .ftBtn { padding:8px 0; font-size:13px; background:#1c2636; border:1px solid #31425e; color:#8699b5; }
   .mapBtn.sel { background:#22406b; border-color:#5aa2e0; color:#fff; }
+  .tronBtn { color:#4fd4ea; border-color:#1a5b6b; background:#0a1a22; }
+  .tronBtn.sel { background:#0e3d4d; border-color:#35e0ff; color:#bdf3ff; }
   .ftBtn.sel  { background:#4b2d14; border-color:#e0923f; color:#ffd9a8; }
   #nadeTag { font-size:14px; color:#9fb4d4; text-align:right; margin-bottom:2px; text-shadow:0 1px 4px #000; }
   #c { touch-action:none; }
@@ -168,6 +170,10 @@
       <button class="mapBtn" data-m="3">DUST</button>
       <button class="mapBtn" data-m="4">SKYLINE</button>
       <button class="mapBtn" data-m="5">ASCENT</button>
+    </div>
+    <div class="btnrow" style="margin-top:8px">
+      <button class="mapBtn tronBtn" data-m="6">⚡ THE GRID</button>
+      <button class="mapBtn tronBtn" data-m="7">⚡ END OF LINE</button>
     </div>
     <label>MATCH (WHEN HOSTING)</label>
     <div class="btnrow" style="margin-top:0">
@@ -243,6 +249,7 @@
     <div class="gmRow" id="gmMaps">
       <button data-m="0">ARENA</button><button data-m="1">COMPOUND</button><button data-m="2">TOWERS</button>
       <button data-m="3">DUST</button><button data-m="4">SKYLINE</button><button data-m="5">ASCENT</button>
+      <button data-m="6" class="tronBtn">⚡ THE GRID</button><button data-m="7" class="tronBtn">⚡ END OF LINE</button>
     </div>
     <div class="gmLbl">LIGHT CYCLE SPEED</div>
     <div class="gmRow" id="gmSpeed">
@@ -271,6 +278,6 @@
 
 <script src="https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.2/dist/peerjs.min.js"></script>
-<script src="game.js?v=8"></script>
+<script src="game.js?v=9"></script>
 </body>
 </html>

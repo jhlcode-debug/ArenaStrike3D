@@ -6,7 +6,7 @@
 'use strict';
 
 /* ---------------- constants ---------------- */
-const GAME_VER     = 8;   // bump with index.html's game.js?v= on every release
+const GAME_VER     = 9;   // bump with index.html's game.js?v= on every release
 const ROOM_PREFIX  = 'arena-strike-x7-';
 let   mapSize      = 70;          // current map width/depth (per map)
 const EYE          = 1.62;        // eye height
@@ -141,6 +141,14 @@ function addBox(x,y,z, w,h,d, color, isMap=false) {
 function addStairs(x, z, dx, dz, n, w, color) {
   for (let i = 1; i <= n; i++)
     addBox(x + dx*i, 0, z + dz*i, dx ? 1.05 : w, 0.5*i, dx ? w : 1.05, color, true);
+}
+
+/* decorative neon strip (no collider): y is the base, like addBox */
+function addGlow(x, y, z, w, h, d, color) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d),
+    new THREE.MeshLambertMaterial({ color: 0x0a0e14, emissive: color, emissiveIntensity: 1 }));
+  m.position.set(x, y + h/2, z);
+  scene.add(m); mapMeshes.push(m);
 }
 
 function buildShell(size, floorC, gridC, wallC) {
@@ -540,6 +548,83 @@ const MAPS = [
         addBox(Math.cos(a)*r, 15.1 + i*1.1, Math.sin(a)*r, 2.2, 0.5, 2.2, i % 2 ? t2 : st, true);
       }
       addBox(0, 24.6, 0, 7, 0.8, 7, t2, true);
+    }
+  },
+  { name: 'THE GRID', size: 160, portal: [0, 1.8, 0],
+    cycles: [[-60,-60,0.79],[60,60,3.93],[-60,60,2.36],[60,-60,5.5],
+             [-20,-70,0],[20,70,3.14],[-70,20,1.57],[70,-20,-1.57]],
+    ropes: [[20, 12, 0, 8.5], [-20, 12, 0, 8.5]],
+    floor: 0x04060c, grid: [0x1a7c8e, 0x0a3a46], wall: 0x0d1626,
+    spawns: [[-70,0,-70],[70,0,70],[-70,0,70],[70,0,-70],[0,0,-74],[0,0,74],[-74,0,0],[74,0,0],[-40,0,0],[40,0,0]],
+    vehicles: [],
+    pickups: [[0,1.8,0,'D'],[0,0,-40,'H'],[0,0,40,'H'],[-40,0,-40,'A'],[40,0,40,'A'],
+              [-40,0,40,'G'],[40,0,-40,'G'],[-70,0,0,'S'],[70,0,0,'S'],[62,18,62,'D']],
+    build() {
+      const dk = 0x0b1322, dk2 = 0x101c30, cy = 0x35e0ff, og = 0xff9b35;
+      // neon rim running along the arena walls
+      addGlow(0, 4.55, -79.5, 159, 0.35, 0.3, cy); addGlow(0, 4.55, 79.5, 159, 0.35, 0.3, cy);
+      addGlow(-79.5, 4.55, 0, 0.3, 0.35, 159, cy); addGlow(79.5, 4.55, 0, 0.3, 0.35, 159, cy);
+      // disc-wars platform at the centre (portal crowns it)
+      addBox(0,0,0, 30,1.2,30, dk, true);
+      addBox(0,1.2,0, 22,0.55,22, dk2, true);
+      addGlow(0, 1.78, -11.2, 22.6, 0.22, 0.25, cy); addGlow(0, 1.78, 11.2, 22.6, 0.22, 0.25, cy);
+      addGlow(-11.2, 1.78, 0, 0.25, 0.22, 22.6, cy); addGlow(11.2, 1.78, 0, 0.25, 0.22, 22.6, cy);
+      addBox(0,0,16.4, 6,0.6,1.1, dk, true); addBox(0,0,-16.4, 6,0.6,1.1, dk, true);
+      // light-cycle lane barriers, right-angled like the arena in the film
+      const bar = (x,z,w,d,c) => {
+        addBox(x,0,z, w,2.6,d, dk, true);
+        addGlow(x, 2.62, z, Math.max(0.5, w-0.9), 0.18, Math.max(0.5, d-0.9), c);
+      };
+      bar(-40,-30, 40,2, cy); bar(40,30, 40,2, og);
+      bar(-30,40, 2,40, og);  bar(30,-40, 2,40, cy);
+      bar(-58,10, 24,2, og);  bar(58,-10, 24,2, cy);
+      // a recognizer looms over the north-west corner
+      addBox(-56,0,-60, 3,16,3, dk, true); addBox(-44,0,-60, 3,16,3, dk, true);
+      addBox(-50,14,-60, 17,3.5,4, dk, true);
+      addGlow(-50, 14.2, -57.85, 16, 0.28, 0.3, og);
+      addGlow(-50, 16.9, -57.85, 16, 0.28, 0.3, og);
+      // neon obelisk towers; the NE one has an elevator to a sniper roof
+      [[62,62,cy],[-62,62,og],[62,-62,og]].forEach(([x,z,c]) => {
+        addBox(x,0,z, 9,18,9, 0x0e1830, true);
+        addGlow(x-4.6,0,z-4.6, 0.25,18,0.25, c); addGlow(x+4.6,0,z-4.6, 0.25,18,0.25, c);
+        addGlow(x-4.6,0,z+4.6, 0.25,18,0.25, c); addGlow(x+4.6,0,z+4.6, 0.25,18,0.25, c);
+      });
+      addMover(62, 52, 3, 3, 0, 17.6, 9);
+    }
+  },
+  { name: 'END OF LINE', size: 100, portal: [0, 25.3, 0],
+    cycles: [[-35,0,0],[35,0,3.14],[0,-35,1.57],[0,35,-1.57]],
+    ropes: [[0, 11, -20, 7.6], [0, 11, 20, 7.6]],
+    floor: 0x060811, grid: [0x6a4a9e, 0x2a1c3e], wall: 0x140f24,
+    spawns: [[-30,0,-30],[30,0,30],[-30,0,30],[30,0,-30],[0,0,-42],[0,0,42],[-42,0,0],[42,0,0]],
+    vehicles: [],
+    pickups: [[0,25.3,0,'D'],[2.5,25.3,2.5,'S'],[0,0,-20,'H'],[0,0,20,'H'],
+              [-20,0,0,'A'],[20,0,0,'A'],[-24,8,24,'G'],[24,10,-24,'G']],
+    build() {
+      const dk = 0x120e20, cy = 0x35e0ff, og = 0xff9b35, pu = 0xb06cff;
+      // the End of Line club: tallest tower in the city, portal on its roof
+      addBox(0,0,0, 12,25,12, dk, true);
+      addGlow(-6.1,0,-6.1, 0.25,25,0.25, cy); addGlow(6.1,0,-6.1, 0.25,25,0.25, cy);
+      addGlow(-6.1,0,6.1, 0.25,25,0.25, cy);  addGlow(6.1,0,6.1, 0.25,25,0.25, cy);
+      addGlow(0, 25.05, -6.1, 12.5, 0.25, 0.3, pu); addGlow(0, 25.05, 6.1, 12.5, 0.25, 0.3, pu);
+      addGlow(-6.1, 25.05, 0, 0.3, 0.25, 12.5, pu);  addGlow(6.1, 25.05, 0, 0.3, 0.25, 12.5, pu);
+      addMover(10, 0, 3, 3, 0, 24.6, 12);     // club elevator
+      // downtown: neon-edged towers
+      const T = (x, z, w, h, ec) => {
+        addBox(x,0,z, w,h,w, dk, true);
+        const o = w/2 + 0.05;
+        addGlow(x-o,0,z-o, 0.22,h,0.22, ec); addGlow(x+o,0,z-o, 0.22,h,0.22, ec);
+        addGlow(x-o,0,z+o, 0.22,h,0.22, ec); addGlow(x+o,0,z+o, 0.22,h,0.22, ec);
+      };
+      T(-24,24,10,8,cy);  T(24,-24,10,10,og); T(24,24,8,14,pu); T(-24,-24,8,12,og);
+      T(-38,8,7,16,cy);   T(38,-8,7,18,pu);   T(8,-38,7,9,og);  T(-8,38,7,11,cy);
+      // rooftop pad run: low west tower up to the tall purple one
+      addBox(-14,8.3,24, 2.4,0.5,2.4, dk, true); addBox(-6,9.4,24, 2.4,0.5,2.4, dk, true);
+      addBox(2,10.5,24, 2.4,0.5,2.4, dk, true);  addBox(10,11.6,24, 2.4,0.5,2.4, dk, true);
+      addBox(17,12.7,24, 2.4,0.5,2.4, dk, true);
+      // street cover
+      addBox(-12,0,-12, 3,2,3, dk, true);  addBox(12,0,12, 3,2,3, dk, true);
+      addBox(12,0,-12, 2.5,1.3,2.5, dk, true); addBox(-12,0,12, 2.5,1.3,2.5, dk, true);
     }
   },
 ];
