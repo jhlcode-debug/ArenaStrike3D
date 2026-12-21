@@ -153,9 +153,96 @@ function buildShell(size, floorC, gridC, wallC) {
 
 const DARK = { floor: 0x1c2535, grid: [0x2c3b55, 0x25324a], wall: 0x2a3850 };
 
+/* ---------------- moving platforms (elevators) ---------------- */
+const movers = [];
+function addMover(x, z, w, d, y0, y1, period, phase = 0) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.5, d),
+    new THREE.MeshLambertMaterial({ color: 0x8aa2c8, emissive: 0x24344f, emissiveIntensity: 0.6 }));
+  scene.add(m); obstacles.push(m); shootables.push(m); mapMeshes.push(m);
+  const col = { min: new THREE.Vector3(x - w/2, y0, z - d/2), max: new THREE.Vector3(x + w/2, y0 + 0.5, z + d/2) };
+  colliders.push(col);
+  movers.push({ mesh: m, col, x, z, y0, y1, period, phase });
+}
+function updateMovers() {
+  const t = Date.now() / 1000;   // wall clock: all clients animate roughly in sync
+  for (const mv of movers) {
+    const k = 0.5 - 0.5 * Math.cos(((t + mv.phase) % mv.period) / mv.period * Math.PI * 2);
+    const y = mv.y0 + (mv.y1 - mv.y0) * k;
+    const prevTop = mv.col.max.y;
+    mv.col.min.y = y; mv.col.max.y = y + 0.5;
+    mv.mesh.position.set(mv.x, y + 0.25, mv.z);
+    // carry the local player standing on it
+    if (running && !me.dead && me.veh < 0 &&
+        me.pos.x > mv.col.min.x - 0.3 && me.pos.x < mv.col.max.x + 0.3 &&
+        me.pos.z > mv.col.min.z - 0.3 && me.pos.z < mv.col.max.z + 0.3 &&
+        Math.abs(me.pos.y - prevTop) < 0.45) {
+      me.pos.y = mv.col.max.y; me.vel.y = 0; me.onGround = true;
+    }
+  }
+}
+
+/* ---------------- map-teleport portal ---------------- */
+let portalGroup = null, portalRing = null, portalPos = null, portalSent = 0, portalCd = 0;
+function buildPortal() {
+  if (portalGroup) {
+    scene.remove(portalGroup);
+    portalGroup.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material && o.material.dispose) o.material.dispose(); });
+    portalGroup = null; portalRing = null; portalPos = null;
+  }
+  const P = MAPS[mapIdx].portal;
+  if (!P) return;
+  const g = new THREE.Group();
+  portalRing = new THREE.Mesh(new THREE.TorusGeometry(1.1, 0.13, 10, 24),
+    new THREE.MeshLambertMaterial({ color: 0xb06cff, emissive: 0x7a2bd0, emissiveIntensity: 0.9 }));
+  portalRing.position.y = 1.5; g.add(portalRing);
+  const core = new THREE.Mesh(new THREE.CircleGeometry(0.95, 20),
+    new THREE.MeshBasicMaterial({ color: 0x4a1b7e, transparent: true, opacity: 0.6, side: THREE.DoubleSide }));
+  core.position.y = 1.5; g.add(core);
+  const pad = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.12, 2.6),
+    new THREE.MeshLambertMaterial({ color: 0x2b1842, emissive: 0x4a1b7e, emissiveIntensity: 0.5 }));
+  pad.position.y = 0.06; g.add(pad);
+  g.position.set(P[0], P[1], P[2]);
+  scene.add(g);
+  portalGroup = g;
+  portalPos = new THREE.Vector3(P[0], P[1], P[2]);
+}
+function updatePortal(dt, now) {
+  if (!portalGroup) return;
+  portalRing.rotation.y += dt * 1.6;
+  portalRing.position.y = 1.5 + Math.sin(now * 0.002) * 0.12;
+  if (!running || me.dead || matchOver || !portalPos || now < portalSent) return;
+  const dx = me.pos.x - portalPos.x, dz = me.pos.z - portalPos.z, dy = me.pos.y - portalPos.y;
+  if (dx*dx + dz*dz < 1.7 && dy > -1 && dy < 2.4) {
+    portalSent = now + 3000;
+    sendToHost({ t: 'portal' });
+  }
+}
+function hostSwapMap(i) {
+  const SP = MAPS[i].spawns, spawns = {};
+  let n = 0;
+  spawns[myId] = SP[n++ % SP.length];
+  for (const id in players) spawns[id] = SP[n++ % SP.length];
+  hostBroadcast({ t: 'map', i, spawns });
+  onMapSwap(i, spawns);
+}
+function onMapSwap(i, spawns) {
+  for (const r of rockets) scene.remove(r.mesh);
+  rockets.length = 0;
+  for (const nd of nades) scene.remove(nd.mesh);
+  nades.length = 0;
+  for (const mt of meteors) { scene.remove(mt.mesh); scene.remove(mt.ring); }
+  meteors.length = 0;
+  loadMap(i);
+  for (const id in players) players[id].veh = -1;
+  for (const id in spawns) onSpawn(id, spawns[id]);
+  centerMsg('🌀 Teleported to ' + MAPS[i].name + '!', 3200);
+  blip(300, .45, 'sine', .1, 900);
+  refreshBoard();
+}
+
 /* pickups: [x, y(base), z, type]  — H health, A ammo, G grenades, S speed, D shield */
 const MAPS = [
-  { name: 'ARENA', size: 70, spawns: SPAWNS, vehicles: [], ...DARK,
+  { name: 'ARENA', size: 70, spawns: SPAWNS, vehicles: [], portal: [0, 3.8, 0], ...DARK,
     pickups: [[0,0,-8,'H'],[0,0,8,'H'],[-28,1.1,-28,'A'],[28,1.1,28,'A'],[-28,1.1,28,'G'],[28,1.1,-28,'G'],[-14,1.2,-20,'S'],[14,1.2,20,'D']],
     build() {
       addBox(0,0,0, 6,2.2,6, 0x3b4c6b, true);
@@ -176,7 +263,7 @@ const MAPS = [
         addBox(x,0,z, 1.4,4.5,1.4, 0x46597d, true));
     }
   },
-  { name: 'COMPOUND', size: 70, spawns: SPAWNS, vehicles: [], ...DARK,
+  { name: 'COMPOUND', size: 70, spawns: SPAWNS, vehicles: [], portal: [0, 4, 0], ...DARK,
     pickups: [[0,0,0,'H'],[0,0,-24,'H'],[27,2.8,-12,'A'],[-27,2.8,12,'A'],[0,1.5,-12,'G'],[0,1.5,12,'G'],[24,1.4,-6,'S'],[-24,1.4,6,'D']],
     build() {
       const w1 = 0x4a4258, w2 = 0x5d5370, cr = 0x6b5436;
@@ -200,7 +287,7 @@ const MAPS = [
       addBox(-24,0, 24, 1.6,5,1.6, w2, true); addBox(24,0,-24, 1.6,5,1.6, w2, true);
     }
   },
-  { name: 'TOWERS', size: 70, spawns: SPAWNS, vehicles: [], ...DARK,
+  { name: 'TOWERS', size: 70, spawns: SPAWNS, vehicles: [], portal: [0, 3.6, 0], ...DARK,
     pickups: [[0,3.6,0,'D'],[20,2.8,20,'S'],[-20,2.8,-20,'S'],[-20,2.8,20,'A'],[20,2.8,-20,'G'],[0,1.3,-16,'H'],[0,1.3,16,'H']],
     build() {
       const t1 = 0x3f5a52, t2 = 0x4f7066, cr = 0x6b5436;
@@ -224,7 +311,7 @@ const MAPS = [
       addBox(-26,0,26, 1.6,5.5,1.6, t1, true); addBox(26,0,-26, 1.6,5.5,1.6, t1, true);
     }
   },
-  { name: 'DUST', size: 150,
+  { name: 'DUST', size: 150, portal: [0, 4, 0],
     floor: 0x3b3425, grid: [0x4a4231, 0x443c2c], wall: 0x6e5f44,
     spawns: [[-60,0,-60],[60,0,60],[-60,0,60],[60,0,-60],[0,0,-68],[0,0,68],[-68,0,0],[68,0,0],[-30,0,-55],[30,0,55]],
     vehicles: [[-62,-20,0],[62,20,3.14],[-20,62,1.57],[20,-62,-1.57]],
@@ -260,6 +347,70 @@ const MAPS = [
       addBox(-68,0,-30, 2,6,2, s2, true); addBox(68,0,30, 2,6,2, s2, true);
     }
   },
+  { name: 'SKYLINE', size: 110, portal: [0, 14, 0],
+    floor: 0x20242e, grid: [0x303848, 0x2a3140], wall: 0x39455e,
+    spawns: [[-28,0,-20],[24,0,22],[-24,0,24],[22,0,-20],[0,0,-26],[0,0,26],
+             [-36,6,-34],[28,6,-34],[12,7,32],[30,8.5,-2]],
+    vehicles: [],
+    pickups: [[-36,6,-34,'A'],[30,10,14,'S'],[-4,9,-34,'D'],[12,7.5,-34,'H'],[12,7,32,'A'],
+              [0,0,-20,'H'],[0,0,20,'H'],[-20,0,0,'G'],[20,0,0,'G'],[-36,8,2,'S']],
+    build() {
+      const b1 = 0x3a4a68, b2 = 0x2f3c58, b3 = 0x47587a, st = 0x586a8c, rp = 0x8a8f99;
+      // rooftop ring: 4 m gaps, small height steps — made for jumping
+      addBox(-36,0,-34, 12,6,12, b1, true);   addBox(-20,0,-34, 12,7.5,12, b2, true);
+      addBox( -4,0,-34, 12,9,12, b3, true);   addBox( 12,0,-34, 12,7.5,12, b2, true);
+      addBox( 28,0,-34, 12,6,12, b1, true);
+      addBox( 30,0,-18, 12,7,12, b3, true);   addBox( 30,0, -2, 12,8.5,12, b1, true);
+      addBox( 30,0, 14, 12,10,12, b2, true);  addBox( 28,0, 30, 12,8,12, b3, true);
+      addBox( 12,0, 32, 12,7,12, b1, true);   addBox( -4,0, 32, 12,6,12, b2, true);
+      addBox(-20,0, 34, 12,5,12, b3, true);
+      addBox(-36,0, 18, 12,6.5,12, b1, true); addBox(-36,0, 2, 12,8,12, b2, true);
+      addBox(-36,0,-16, 12,7,12, b3, true);
+      // central tower with the portal on top; balcony reachable by tightrope
+      addBox(0,0,0, 10,14,10, st, true);
+      addBox(-4,8.6,-7, 4,0.5,4, st, true);                 // balcony (top 9.1)
+      addBox(-4,8.85,-17.5, 0.6,0.25,21, rp, true);         // tightrope: north roof → balcony
+      addBox(20,6.75,31, 4.5,0.25,0.6, rp, true);           // tightrope: S1 roof → E4 roof
+      addBox(-30,5.9,-34, 8,0.25,0.6, rp, true);            // tightrope over the NW gap
+      // staircase up the south-west block (walkable steps)
+      for (let i = 1; i <= 10; i++) addBox(-20, 0, 17 + i, 3, 0.5*i, 1.05, st, true);
+      // elevators: one up the NW block, one express to the tower top
+      addMover(-36, -25, 3, 3, 0, 5.7, 7);
+      addMover(7.5, 0, 3, 3, 0, 13.6, 9);
+      // street clutter
+      addBox(-12,0,-14, 3,2,3, 0x6b5436, true); addBox(12,0,14, 3,2,3, 0x6b5436, true);
+      addBox(14,0,-12, 2.5,1.4,2.5, 0x7d6440, true); addBox(-14,0,12, 2.5,1.4,2.5, 0x7d6440, true);
+    }
+  },
+  { name: 'ASCENT', size: 90, portal: [0, 16, 0],
+    floor: 0x241f33, grid: [0x37304d, 0x2e2840], wall: 0x453a63,
+    spawns: [[-20,0,-20],[20,0,20],[-20,0,20],[20,0,-20],[0,0,-30],[0,0,30],[-30,0,0],[30,0,0]],
+    vehicles: [],
+    pickups: [[-9.2,8.4,6.6,'S'],[-8.5,12,-4.2,'D'],[0,0,-20,'H'],[0,0,20,'H'],
+              [-20,0,0,'A'],[20,0,0,'A'],[28,6,28,'G'],[-28,5,-28,'G']],
+    build() {
+      const t1 = 0x4a3f63, t2 = 0x5d4f7c, st = 0x6e628f, rp = 0x8a8f99;
+      // central spire — the portal crowns it
+      addBox(0,0,0, 10,16,10, t1, true);
+      // spiral of floating platforms winding up around it
+      for (let i = 1; i <= 13; i++) {
+        const a = i * 0.36, r = 15.5 - 0.6 * i;
+        addBox(Math.cos(a)*r, i*1.2 - 0.5, Math.sin(a)*r, 3, 0.5, 3, i % 2 ? t2 : st, true);
+      }
+      // express elevator straight to the top (slow — the spiral is faster if you're good)
+      addMover(10, 0, 3, 3, 0, 15.5, 11);
+      addMover(-16, 8, 3, 3, 0, 7, 9);
+      // corner towers with a long tightrope between two of them
+      addBox( 28,0, 28, 10,6,10, t2, true);  addBox(-28,0, 28, 10,5,10, st, true);
+      addBox( 28,0,-28, 10,7,10, t1, true);  addBox(-28,0,-28, 10,5,10, t2, true);
+      addBox(28, 5.75, 0, 0.6,0.25,46, rp, true);   // tightrope spanning the east side
+      // staircase up the SW tower
+      for (let i = 1; i <= 10; i++) addBox(-28, 0, 12 + i, 3, 0.5*i, 1.05, st, true);
+      // ground cover
+      addBox(-14,0,-8, 3,2,3, 0x6b5436, true); addBox(14,0,8, 3,2,3, 0x6b5436, true);
+      addBox(8,0,-16, 2.5,1.4,2.5, 0x7d6440, true); addBox(-8,0,16, 2.5,1.4,2.5, 0x7d6440, true);
+    }
+  },
 ];
 
 function loadMap(i) {
@@ -271,6 +422,7 @@ function loadMap(i) {
   }
   mapMeshes = [];
   colliders.length = 0;
+  movers.length = 0;
   mapIdx = i;
   const M = MAPS[i];
   mapSize = M.size;
@@ -281,6 +433,7 @@ function loadMap(i) {
   buildPickups();
   buildVehicles();
   buildCannons();
+  buildPortal();
 }
 
 /* ---------------- pickups ---------------- */
@@ -626,7 +779,8 @@ function buildCannons() {
 function escaping(p) {
   const W = mapSize / 2;
   if (Math.abs(p.x) > W + 1 || Math.abs(p.z) > W + 1) return true;          // already outside
-  return p.y > 4.3 && (Math.abs(p.x) > W - 10 || Math.abs(p.z) > W - 10);   // high up near a wall
+  // high up near a wall — only a threat when flying is on (parkour roofs are safe)
+  return features.fly && p.y > 4.3 && (Math.abs(p.x) > W - 10 || Math.abs(p.z) > W - 10);
 }
 
 function cannonShot(ci, e) {
@@ -898,6 +1052,11 @@ function collideAxis(pos, axis) {
   const minY = pos.y, maxY = pos.y+PLAYER_H;
   for (const c of colliders) {
     if (maxX<=c.min.x || minX>=c.max.x || maxZ<=c.min.z || minZ>=c.max.z || maxY<=c.min.y || minY>=c.max.y) continue;
+    // auto step-up: low ledges (stairs) are walked onto instead of blocking
+    if ((axis==='x' || axis==='z') && me.vel.y <= 0.01 &&
+        c.max.y > pos.y && c.max.y - pos.y <= 0.56) {
+      pos.y = c.max.y; me.vel.y = 0; me.onGround = true; continue;
+    }
     if (axis==='x') pos.x = (pos.x < (c.min.x+c.max.x)/2) ? c.min.x-PLAYER_R : c.max.x+PLAYER_R;
     if (axis==='z') pos.z = (pos.z < (c.min.z+c.max.z)/2) ? c.min.z-PLAYER_R : c.max.z+PLAYER_R;
     if (axis==='y') {
@@ -1580,6 +1739,15 @@ function hostHandle(fromId, m) {
       if (rec && !rec.dead) hostKill(fromId, '$VOID');
       break;
     }
+    case 'portal': {
+      const now = performance.now();
+      if (now < portalCd || matchOver) return;
+      portalCd = now + 12000;   // settle time after arriving on the new map
+      let next = Math.floor(Math.random() * MAPS.length);
+      if (next === mapIdx) next = (next + 1) % MAPS.length;
+      hostSwapMap(next);
+      break;
+    }
     case 'shoot':
       if (fromId !== myId) drawRemoteShot(m);
       hostBroadcast({ ...m, id: fromId }, fromId);
@@ -1845,6 +2013,7 @@ function clientHandle(m) {
     case 'met':   spawnMeteor(m.x, m.z); break;
     case 'strk':  onStreak(m.id, m.n); break;
     case 'ended': onEnded(m.id, m.by); break;
+    case 'map':   onMapSwap(m.i, m.spawns); break;
     case 'padd': addPlayer(m.id, m.name, m.color, m.p, m.team); centerMsg(m.name + ' joined'); break;
     case 'win': onWin(m.label); break;
     case 'reset': onReset(m.spawns); break;
@@ -2223,6 +2392,8 @@ function loop() {
     updateVehicles(dt);
     updateCannons(now);
     updateMeteors(dt, now);
+    updateMovers();
+    updatePortal(dt, now);
     updateCamera(dt);
     updateViewModel(dt, now);
     updateTracers(dt);
