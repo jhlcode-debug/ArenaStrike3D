@@ -71,6 +71,10 @@
   #scope::before { width:1.5px; height:46vmin; transform:translate(-50%,-50%); }
   #scope::after  { height:1.5px; width:46vmin; transform:translate(-50%,-50%); }
   #fxTag { position:absolute; left:26px; bottom:104px; font-size:14px; color:#cfe3ff; text-shadow:0 1px 4px #000; }
+  #radar { position:absolute; left:18px; top:16px; width:150px; height:150px; }
+  #streakTag { position:absolute; left:50%; top:22%; transform:translateX(-50%); font-size:25px; font-weight:800;
+               color:#ffb454; text-shadow:0 2px 10px #000; letter-spacing:2px; text-align:center;
+               opacity:0; transition:opacity .35s; white-space:nowrap; }
   #roomTag b { color:#6fd3ff; letter-spacing:3px; }
   #feed { position:absolute; top:14px; right:18px; display:flex; flex-direction:column; gap:4px; align-items:flex-end; }
   .feedItem { background:#0d1420b0; border:1px solid #2a3850; border-radius:6px; padding:3px 10px; font-size:12.5px; }
@@ -117,7 +121,9 @@
   #btnVeh  { right:100px; bottom:296px; width:46px; height:46px; font-size:16px; }
   @media (pointer: coarse) {
     #wpnBar { display:none; }           /* weapon button shows the current gun instead */
-    #micTag { left:12px; bottom:auto; top:60px; }
+    #radar { width:100px; height:100px; left:10px; top:10px; }
+    #micTag { left:12px; bottom:auto; top:118px; }
+    #streakTag { font-size:18px; }
     #bottomBar { padding:0 14px; }
     #hpWrap { width:150px; }
     #ammo { font-size:24px; }
@@ -159,6 +165,11 @@
       <button class="ftBtn" data-f="cannon">💥 CANNONS</button>
       <button class="ftBtn" data-f="meteor">☄ METEORS</button>
     </div>
+    <div class="btnrow" style="margin-top:8px">
+      <button class="ftBtn" data-f="lowg">🌙 LOW GRAV</button>
+      <button class="ftBtn" data-f="ammo">∞ AMMO</button>
+      <button class="ftBtn" data-f="heads">🎈 BIG HEADS</button>
+    </div>
     <label class="voiceRow"><input type="checkbox" id="voiceChk" checked> Voice chat (uses your microphone, press M in-game to mute)</label>
     <div class="btnrow">
       <button id="btnHost">HOST GAME</button>
@@ -180,6 +191,8 @@
   <div id="dmgVignette"></div>
   <div id="xhair"></div>
   <div id="hitmark"></div>
+  <canvas id="radar" width="150" height="150"></canvas>
+  <div id="streakTag"></div>
   <div id="roomTag">ROOM <b id="roomCode">—</b> &nbsp;·&nbsp; <span id="pCount">1</span> player(s)</div>
   <div id="matchTag"></div>
   <div id="featTag"></div>

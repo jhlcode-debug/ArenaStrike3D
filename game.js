@@ -376,7 +376,11 @@ function makeAvatar(id, name, colorHex) {
   };
   mk(new THREE.BoxGeometry(0.62,0.72,0.36), mat, 0,1.03,0);            // torso
   const head = mk(new THREE.BoxGeometry(0.4,0.38,0.4), mat, 0,1.58,0, true);
-  mk(new THREE.BoxGeometry(0.3,0.08,0.42), matG, 0,1.6,-0.06);          // visor
+  const visor = mk(new THREE.BoxGeometry(0.3,0.08,0.42), matG, 0,1.6,-0.06);
+  if (features.heads) {   // bobblehead mode: a huge head is an easy headshot
+    head.scale.setScalar(2.2); head.position.y = 1.7;
+    visor.scale.set(2.2, 2, 1); visor.position.set(0, 1.76, -0.36);
+  }
   // limbs pivot at hip/shoulder (geometry shifted down) so rotation.x swings them
   const legGeo = new THREE.BoxGeometry(0.24,0.67,0.3); legGeo.translate(0,-0.335,0);
   const legL = mk(legGeo, matD, -0.17,0.67,0);
@@ -793,7 +797,7 @@ let roomCode = '';
 let running = false;
 
 /* per-room game features (host picks on the menu, synced to joiners) */
-let features = { fly: 0, cannon: 0, meteor: 0 };
+let features = { fly: 0, cannon: 0, meteor: 0, lowg: 0, ammo: 0, heads: 0 };
 const SPECIAL_NAMES = { '$VOID': 'THE VOID', '$CANNON': 'WALL CANNON', '$METEOR': '☄ METEOR' };
 
 const me = {
@@ -806,7 +810,7 @@ const me = {
   weapon: 0,
   mags: WEAPONS.map(w => ({ a: w.mag, r: w.reserve })),
   reloading: false, reloadTimer: null,
-  lastShot: 0, kills: 0, deaths: 0,
+  lastShot: 0, kills: 0, deaths: 0, streak: 0,
   thirdPerson: false,
 };
 
@@ -911,7 +915,7 @@ function updateLocal(dt) {
   if ((keys['Space']) && me.onGround) { me.vel.y = JUMP_V; me.onGround = false; }
   else if (features.fly && keys['Space'] && !me.onGround)
     me.vel.y = Math.min(me.vel.y + 60*dt, 9);   // jetpack thrust while held
-  me.vel.y += GRAVITY*dt;
+  me.vel.y += (features.lowg ? -8 : GRAVITY) * dt;
 
   // viewmodel bob + footsteps
   vmMove = (Math.abs(fx) + Math.abs(fz)) > 0.05 && me.onGround ? Math.min(1, sp / SPRINT + 0.3) : 0;
@@ -1030,8 +1034,9 @@ function tryShoot() {
   const now = performance.now();
   const W = WEAPONS[me.weapon], mag = me.mags[me.weapon];
   if (me.dead || me.reloading || now - me.lastShot < W.fireMs) return;
-  if (mag.a <= 0) { startReload(); return; }
-  me.lastShot = now; mag.a--;
+  if (!features.ammo && mag.a <= 0) { startReload(); return; }
+  me.lastShot = now;
+  if (!features.ammo) mag.a--;
   updateAmmoHUD();
   blip(W.sndF, W.pellets > 1 ? 0.16 : 0.07, 'square', 0.06, -W.sndF*0.7);
   noiseBurst(W.pellets > 1 ? 0.28 : 0.06, 0.07, W.pellets > 1 ? 900 : 2800);
@@ -1068,6 +1073,7 @@ function tryShoot() {
 }
 
 function startReload() {
+  if (features.ammo) return;   // nothing to reload
   const W = WEAPONS[me.weapon], mag = me.mags[me.weapon];
   if (me.reloading || mag.a === W.mag || mag.r <= 0 || me.dead) return;
   me.reloading = true; sfxReload();
@@ -1119,7 +1125,7 @@ function spawnNade(o, v, mine) {
 function updateNades(dt, now) {
   for (let i = nades.length - 1; i >= 0; i--) {
     const n = nades[i];
-    n.v.y += GRAVITY * 0.65 * dt;
+    n.v.y += (features.lowg ? -8 : GRAVITY) * 0.65 * dt;
     n.p.addScaledVector(n.v, dt);
     if (n.p.y < 0.14) {
       n.p.y = 0.14;
@@ -1203,7 +1209,7 @@ function showHitmark() {
 /* ---------------- HUD ---------------- */
 function updateAmmoHUD() {
   const mag = me.mags[me.weapon];
-  $('ammo').innerHTML = `${mag.a} <small>/ ${mag.r}</small>`;
+  $('ammo').innerHTML = features.ammo ? '∞' : `${mag.a} <small>/ ${mag.r}</small>`;
   $('wpnBar').innerHTML = WEAPONS.map((w,i) =>
     `<div class="wslot${i===me.weapon?' act':''}">${i+1}&nbsp;${w.name}</div>`).join('');
 }
@@ -1233,6 +1239,65 @@ function centerMsg(txt, ms=2500) {
 }
 function esc(s){ const d=document.createElement('div'); d.textContent=s; return d.innerHTML; }
 
+/* ---------------- kill streaks ---------------- */
+let streakT = null;
+function showStreak(txt) {
+  const el = $('streakTag');
+  el.textContent = txt; el.style.opacity = 1;
+  clearTimeout(streakT);
+  streakT = setTimeout(() => el.style.opacity = 0, 2600);
+}
+function onStreak(id, n) {
+  const names = { 3:'KILLING SPREE', 5:'RAMPAGE', 7:'UNSTOPPABLE' };
+  showStreak(`⚡ ${nameOf(id)} — ${names[n] || 'GODLIKE'} (${n})`);
+  if (id === myId) {
+    blip(700,.12,'triangle',.09,300); setTimeout(() => blip(950,.18,'triangle',.09,350), 130);
+    centerMsg('+25 HP streak bonus', 1600);
+  } else blip(500,.15,'triangle',.06,200);
+}
+function onEnded(id, by) {
+  showStreak(`✖ ${nameOf(by)} ended ${nameOf(id)}'s streak`);
+  blip(260,.25,'sawtooth',.07,-120);
+}
+
+/* ---------------- radar ---------------- */
+let radarCtx = null, radarAcc = 1;
+function updateRadar(dt) {
+  radarAcc += dt; if (radarAcc < 0.12) return;
+  radarAcc = 0;
+  const cv = $('radar');
+  if (!radarCtx) radarCtx = cv.getContext('2d');
+  const g = radarCtx, S = cv.width, C = S / 2, RNG = Math.max(40, mapSize * 0.45);
+  g.clearRect(0, 0, S, S);
+  g.globalAlpha = 0.72; g.fillStyle = '#0a101a';
+  g.beginPath(); g.arc(C, C, C - 1, 0, 7); g.fill();
+  g.globalAlpha = 1;
+  g.strokeStyle = '#31425e'; g.lineWidth = 1.5;
+  g.beginPath(); g.arc(C, C, C - 1, 0, 7); g.stroke();
+  g.strokeStyle = '#1e2a40'; g.lineWidth = 1;
+  g.beginPath(); g.arc(C, C, (C - 1) * 0.5, 0, 7); g.stroke();
+  const sin = Math.sin(me.yaw), cos = Math.cos(me.yaw), mx = C - 5;
+  const put = (wx, wz, color, r, square) => {
+    const dx = wx - me.pos.x, dz = wz - me.pos.z;
+    let sx = C + (dx * cos - dz * sin) / RNG * mx;   // right component
+    let sy = C + (dx * sin + dz * cos) / RNG * mx;   // -forward component
+    const ox = sx - C, oy = sy - C, d = Math.hypot(ox, oy);
+    if (d > mx) { sx = C + ox / d * mx; sy = C + oy / d * mx; }
+    g.fillStyle = color;
+    if (square) g.fillRect(sx - r, sy - r, r * 2, r * 2);
+    else { g.beginPath(); g.arc(sx, sy, r, 0, 7); g.fill(); }
+  };
+  for (const v of vehicles) put(v.pos.x, v.pos.z, '#6f7d93', 2.6, true);
+  for (const mt of meteors) put(mt.x, mt.z, '#ff8a4a', 3.4);
+  for (const id in players) {
+    const pl = players[id];
+    if (pl.dead) continue;
+    put(pl.cur.p.x, pl.cur.p.z, sameTeam(myId, id) ? '#6fd3ff' : '#ff5f4f', 3);
+  }
+  g.fillStyle = '#eaf2ff';   // self: arrow pointing the way I face
+  g.beginPath(); g.moveTo(C, C - 5.5); g.lineTo(C - 3.8, C + 4); g.lineTo(C + 3.8, C + 4); g.closePath(); g.fill();
+}
+
 function nameOf(id) { return SPECIAL_NAMES[id] || (id===myId ? myName : (players[id] ? players[id].name : '???')); }
 function refreshBoard() {
   const rows = [];
@@ -1260,7 +1325,7 @@ function addPlayer(id, name, color, p, team) {
   if (players[id]) return;
   if (team) color = TEAM_COLORS[team];
   players[id] = {
-    name, color, team: team || null, hp: 100, kills: 0, deaths: 0, dead: false,
+    name, color, team: team || null, hp: 100, kills: 0, deaths: 0, streak: 0, dead: false,
     av: makeAvatar(id, name, color),
     cur: { p: new THREE.Vector3(...(p||[0,0,0])), ry: 0 },
     tgt: { p: new THREE.Vector3(...(p||[0,0,0])), ry: 0 },
@@ -1470,7 +1535,25 @@ function hostKill(victimId, killerId) {
   const vRec = victimId === myId ? me : players[victimId];
   const kRec = killerId === myId ? me : players[killerId];
   vRec.dead = true; vRec.deaths++;
-  if (kRec && kRec !== vRec) kRec.kills++;
+  if (kRec && kRec !== vRec) {
+    kRec.kills++;
+    kRec.streak = (kRec.streak || 0) + 1;
+    const n = kRec.streak;
+    if (n === 3 || n === 5 || n === 7 || (n >= 10 && n % 5 === 0)) {
+      hostBroadcast({ t:'strk', id: killerId, n });
+      onStreak(killerId, n);
+      if (!kRec.dead) {   // streak bonus: +25 HP
+        kRec.hp = Math.min(100, kRec.hp + 25);
+        hostBroadcast({ t:'hp', id: killerId, hp: kRec.hp, by: 0 });
+        if (killerId === myId) updateHpHUD();
+      }
+    }
+  }
+  if ((vRec.streak || 0) >= 3) {
+    hostBroadcast({ t:'ended', id: victimId, by: killerId });
+    onEnded(victimId, killerId);
+  }
+  vRec.streak = 0;
   hostBroadcast({ t:'die', id: victimId, by: killerId });
   onDie(victimId, killerId);
   broadcastScores();
@@ -1538,9 +1621,9 @@ function onWin(label) {
 function onReset(spawns) {
   matchOver = false;
   $('winScreen').style.display = 'none';
-  me.kills = 0; me.deaths = 0;
+  me.kills = 0; me.deaths = 0; me.streak = 0;
   for (const v of vehicles) v.driver = null;
-  for (const id in players) { players[id].kills = 0; players[id].deaths = 0; players[id].veh = -1; }
+  for (const id in players) { players[id].kills = 0; players[id].deaths = 0; players[id].streak = 0; players[id].veh = -1; }
   for (const id in spawns) onSpawn(id, spawns[id]);
   refreshBoard();
   centerMsg('New match — first to ' + killLimit + ' kills!', 3000);
@@ -1592,7 +1675,7 @@ function tryHostWithCode(attempt) {
                       map: mapIdx, mode: gameMode, limit: killLimit, team,
                       pk: pickupState.map(s => s.active ? 1 : 0),
                       vh: vehicles.map(v => [+v.pos.x.toFixed(1), +v.pos.z.toFixed(1), +v.yaw.toFixed(2), v.driver]),
-                      ft: [features.fly, features.cannon, features.meteor] });
+                      ft: [features.fly, features.cannon, features.meteor, features.lowg, features.ammo, features.heads] });
           hostBroadcast({ t:'padd', id: conn.peer, name: players[conn.peer].name, color: m.color, p: spawn, team }, conn.peer);
           broadcastScores(); centerMsg(players[conn.peer].name + ' joined');
         } else hostHandle(conn.peer, m);
@@ -1621,7 +1704,8 @@ function clientStart(code) {
         joined = true; clearTimeout(failT);
         myId = m.you; roomCode = code;
         gameMode = m.mode || 'ffa'; killLimit = m.limit || 20; me.team = m.team || null;
-        if (m.ft) features = { fly: m.ft[0]||0, cannon: m.ft[1]||0, meteor: m.ft[2]||0 };
+        if (m.ft) features = { fly: m.ft[0]||0, cannon: m.ft[1]||0, meteor: m.ft[2]||0,
+                               lowg: m.ft[3]||0, ammo: m.ft[4]||0, heads: m.ft[5]||0 };
         loadMap(m.map || 0);
         if (m.pk) m.pk.forEach((a, i) => { if (pickupState[i]) pickupState[i].active = !!a; });
         me.pos.set(...m.spawn);
@@ -1659,6 +1743,8 @@ function clientHandle(m) {
     case 'vex':  onVExit(m.v, m.id, m.p, m.vp); break;
     case 'cshot': cannonShot(m.c, m.e); break;
     case 'met':   spawnMeteor(m.x, m.z); break;
+    case 'strk':  onStreak(m.id, m.n); break;
+    case 'ended': onEnded(m.id, m.by); break;
     case 'padd': addPlayer(m.id, m.name, m.color, m.p, m.team); centerMsg(m.name + ' joined'); break;
     case 'win': onWin(m.label); break;
     case 'reset': onReset(m.spawns); break;
@@ -1880,6 +1966,9 @@ function enterGame() {
   if (features.fly)    fi.push('🕊 FLY — hold SPACE');
   if (features.cannon) fi.push('💥 WALL CANNONS');
   if (features.meteor) fi.push('☄ METEORS');
+  if (features.lowg)   fi.push('🌙 LOW GRAVITY');
+  if (features.ammo)   fi.push('∞ INFINITE AMMO');
+  if (features.heads)  fi.push('🎈 BIG HEADS');
   $('featTag').textContent = fi.join('  ·  ');
   updateHpHUD(); updateAmmoHUD(); updateNadeHUD(); setVMWeapon(); refreshBoard();
   if (IS_TOUCH) { $('touchUI').style.display = 'block'; $('lockHint').style.display = 'none'; }
@@ -2032,6 +2121,7 @@ function loop() {
     updateCamera(dt);
     updateViewModel(dt, now);
     updateTracers(dt);
+    updateRadar(dt);
   } else {
     // idle menu spin
     camera.position.set(Math.sin(now*0.0001)*30, 14, Math.cos(now*0.0001)*30);
