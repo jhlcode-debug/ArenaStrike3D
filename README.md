@@ -19,12 +19,30 @@ no game server needed, so it can be hosted free on GitHub Pages.
 |---|---|
 | WASD | Move |
 | Mouse | Aim / shoot (click canvas first to capture mouse) |
+| 1–4 | Switch weapon: Rifle / Pistol / Machine gun / Shotgun |
 | Space | Jump |
 | Shift | Sprint |
 | R | Reload |
 | V | Toggle first / third person view |
+| M | Mute / unmute microphone |
 | Tab | Hold to show scoreboard |
 | B | Add a practice bot (host only) |
+
+## Weapons
+
+| Weapon | Damage (body/head) | Fire rate | Mag | Notes |
+|---|---|---|---|---|
+| Rifle | 20 / 50 | fast | 30 | all-rounder, full auto |
+| Pistol | 28 / 70 | semi-auto | 12 | accurate, click per shot |
+| Machine gun | 11 / 22 | very fast | 50 | full auto, wide spread |
+| Shotgun | 8 pellets × 9 / 16 | slow | 6 | devastating up close, short range |
+
+## Voice chat
+
+Tick **Voice chat** on the menu before hosting/joining and allow microphone
+access — players in the room hear each other directly over the same
+peer-to-peer connections (no server). Press **M** in-game to mute. If you
+decline the mic you can still hear others (listen-only).
 
 ## Tech
 

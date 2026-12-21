@@ -15,13 +15,14 @@ const WALK         = 7.0;
 const SPRINT       = 10.2;
 const JUMP_V       = 8.6;
 const GRAVITY      = -24;
-const FIRE_MS      = 125;         // ms between shots
-const MAG_SIZE     = 30;
-const RESERVE_MAX  = 90;
-const RELOAD_MS    = 1500;
-const DMG_BODY     = 20;
-const DMG_HEAD     = 50;
-const RANGE        = 120;
+const MAX_HIT_DMG  = 150;         // host-side sanity clamp per hit message
+/* weapons: dmg body / head, fire interval, mag, reserve, reload, spread, auto?, pellets, range */
+const WEAPONS = [
+  { name:'RIFLE',   dmg:20, hdmg:50, fireMs:125, mag:30, reserve:90,  reloadMs:1500, spread:0.012, auto:true,  pellets:1, range:120, tracer:0xffe08a, sndF:880,  gunScale:[1,1,1] },
+  { name:'PISTOL',  dmg:28, hdmg:70, fireMs:270, mag:12, reserve:48,  reloadMs:1100, spread:0.006, auto:false, pellets:1, range:100, tracer:0x9ad7ff, sndF:1050, gunScale:[0.9,0.8,0.55] },
+  { name:'MG',      dmg:11, hdmg:22, fireMs:68,  mag:50, reserve:200, reloadMs:2300, spread:0.030, auto:true,  pellets:1, range:100, tracer:0xffb36b, sndF:760,  gunScale:[1.3,1.3,1.15] },
+  { name:'SHOTGUN', dmg:9,  hdmg:16, fireMs:900, mag:6,  reserve:30,  reloadMs:2400, spread:0.055, auto:false, pellets:8, range:45,  tracer:0xff8a7a, sndF:420,  gunScale:[1.6,1.4,0.9] },
+];
 const NET_MS       = 50;          // 20 Hz state send
 const RESPAWN_MS   = 3000;
 const COLORS       = ['#e74c3c','#3498db','#2ecc71','#f1c40f','#9b59b6','#e67e22','#1abc9c','#fd79a8'];
@@ -212,14 +213,17 @@ const me = {
   vel: new THREE.Vector3(),
   yaw: 0, pitch: 0, onGround: true,
   hp: 100, dead: false,
-  ammo: MAG_SIZE, reserve: RESERVE_MAX, reloading: false,
+  weapon: 0,
+  mags: WEAPONS.map(w => ({ a: w.mag, r: w.reserve })),
+  reloading: false, reloadTimer: null,
   lastShot: 0, kills: 0, deaths: 0,
   thirdPerson: false,
 };
 
 /* ---------------- input ---------------- */
 const keys = {};
-let mouseDown = false, locked = false;
+let mouseDown = false, mouseClicked = false, locked = false;
+let fallbackLook = false, lastLockTry = 0;   // mouse-look without pointer lock (e.g. embedded browsers)
 
 function setupInput() {
   const cv = $('c');
@@ -230,6 +234,8 @@ function setupInput() {
     if (e.code === 'KeyV') me.thirdPerson = !me.thirdPerson;
     if (e.code === 'KeyR') startReload();
     if (e.code === 'KeyB' && isHost) addBot();
+    if (e.code === 'KeyM') toggleMic();
+    if (/^Digit[1-4]$/.test(e.code)) switchWeapon(+e.code.slice(5) - 1);
   });
   addEventListener('keyup', e => {
     keys[e.code] = false;
@@ -237,17 +243,27 @@ function setupInput() {
   });
   cv.addEventListener('mousedown', e => {
     if (!running) return;
-    if (!locked) { cv.requestPointerLock(); return; }
-    if (e.button === 0) mouseDown = true;
+    if (!locked && !fallbackLook) {
+      const now = performance.now();
+      if (now - lastLockTry > 1200) {
+        lastLockTry = now;
+        try {
+          const p = cv.requestPointerLock();
+          if (p && p.catch) p.catch(() => enableFallbackLook());
+        } catch(err) { enableFallbackLook(); }
+      }
+      return;
+    }
+    if (e.button === 0) { mouseDown = true; mouseClicked = true; }
   });
   addEventListener('mouseup', e => { if (e.button===0) mouseDown = false; });
   document.addEventListener('pointerlockchange', () => {
     locked = document.pointerLockElement === cv;
-    $('lockHint').style.display = (running && !locked) ? 'block' : 'none';
+    $('lockHint').style.display = (running && !locked && !fallbackLook) ? 'block' : 'none';
     if (!locked) mouseDown = false;
   });
   addEventListener('mousemove', e => {
-    if (!locked || me.dead) return;
+    if ((!locked && !fallbackLook) || me.dead) return;
     me.yaw   -= e.movementX * 0.0022;
     me.pitch -= e.movementY * 0.0022;
     me.pitch = Math.max(-1.45, Math.min(1.45, me.pitch));
@@ -299,8 +315,15 @@ function updateLocal(dt) {
   me.pos.x = Math.max(-L, Math.min(L, me.pos.x));
   me.pos.z = Math.max(-L, Math.min(L, me.pos.z));
 
-  // shooting
-  if (mouseDown && locked) tryShoot();
+  // shooting (semi-auto weapons need a fresh click)
+  if ((locked || fallbackLook) && ((mouseDown && WEAPONS[me.weapon].auto) || mouseClicked)) tryShoot();
+  mouseClicked = false;
+}
+
+function enableFallbackLook() {
+  fallbackLook = true;
+  $('lockHint').style.display = 'none';
+  centerMsg('Mouse-look active (no pointer lock here) — move the mouse to aim, click to shoot', 4500);
 }
 
 /* ---------------- camera ---------------- */
@@ -337,43 +360,64 @@ function viewDir() {
 
 function tryShoot() {
   const now = performance.now();
-  if (me.dead || me.reloading || now - me.lastShot < FIRE_MS) return;
-  if (me.ammo <= 0) { startReload(); return; }
-  me.lastShot = now; me.ammo--;
-  updateAmmoHUD(); sfxShoot();
+  const W = WEAPONS[me.weapon], mag = me.mags[me.weapon];
+  if (me.dead || me.reloading || now - me.lastShot < W.fireMs) return;
+  if (mag.a <= 0) { startReload(); return; }
+  me.lastShot = now; mag.a--;
+  updateAmmoHUD();
+  blip(W.sndF, W.pellets > 1 ? 0.16 : 0.07, 'square', 0.06, -W.sndF*0.7);
 
   const origin = new THREE.Vector3(me.pos.x, me.pos.y+EYE, me.pos.z);
-  const dir = viewDir();
-  // small spread
-  dir.x += (Math.random()-0.5)*0.012; dir.y += (Math.random()-0.5)*0.012; dir.z += (Math.random()-0.5)*0.012;
-  dir.normalize();
-
-  _ray.set(origin, dir); _ray.far = RANGE;
-  const hits = _ray.intersectObjects(shootables, false)
-    .filter(h => h.object.userData.pid !== myId);
-  let end = origin.clone().addScaledVector(dir, RANGE);
-  if (hits.length) {
-    end = hits[0].point;
-    const pid = hits[0].object.userData.pid;
-    if (pid !== undefined && players[pid] && !players[pid].dead) {
-      const dmg = hits[0].object.userData.head ? DMG_HEAD : DMG_BODY;
-      showHitmark(); sfxHit();
-      sendToHost({ t:'hit', target: pid, dmg });
+  const dmgMap = {}, ends = [];
+  for (let p = 0; p < W.pellets; p++) {
+    const dir = viewDir();
+    dir.x += (Math.random()-0.5)*W.spread*2;
+    dir.y += (Math.random()-0.5)*W.spread*2;
+    dir.z += (Math.random()-0.5)*W.spread*2;
+    dir.normalize();
+    _ray.set(origin, dir); _ray.far = W.range;
+    const hits = _ray.intersectObjects(shootables, false)
+      .filter(h => h.object.userData.pid !== myId);
+    let end = origin.clone().addScaledVector(dir, W.range);
+    if (hits.length) {
+      end = hits[0].point;
+      const pid = hits[0].object.userData.pid;
+      if (pid !== undefined && players[pid] && !players[pid].dead)
+        dmgMap[pid] = (dmgMap[pid]||0) + (hits[0].object.userData.head ? W.hdmg : W.dmg);
     }
+    tracer(origin.clone().addScaledVector(dir,0.6).add(new THREE.Vector3(0,-0.12,0)), end, W.tracer);
+    ends.push([+end.x.toFixed(2), +end.y.toFixed(2), +end.z.toFixed(2)]);
   }
-  tracer(origin.clone().addScaledVector(dir,0.6).add(new THREE.Vector3(0,-0.12,0)), end);
-  relayShot(origin, end);
+  let hitAny = false;
+  for (const pid in dmgMap) { hitAny = true; sendToHost({ t:'hit', target: pid, dmg: dmgMap[pid] }); }
+  if (hitAny) { showHitmark(); sfxHit(); }
+  sendToHost({ t:'shoot', o:[+origin.x.toFixed(2),+origin.y.toFixed(2),+origin.z.toFixed(2)], e: ends, w: me.weapon });
 }
 
 function startReload() {
-  if (me.reloading || me.ammo === MAG_SIZE || me.reserve <= 0 || me.dead) return;
+  const W = WEAPONS[me.weapon], mag = me.mags[me.weapon];
+  if (me.reloading || mag.a === W.mag || mag.r <= 0 || me.dead) return;
   me.reloading = true; sfxReload();
   $('ammo').style.opacity = 0.45;
-  setTimeout(() => {
-    const need = MAG_SIZE - me.ammo, take = Math.min(need, me.reserve);
-    me.ammo += take; me.reserve -= take; me.reloading = false;
+  me.reloadTimer = setTimeout(() => {
+    const need = W.mag - mag.a, take = Math.min(need, mag.r);
+    mag.a += take; mag.r -= take; me.reloading = false;
     $('ammo').style.opacity = 1; updateAmmoHUD();
-  }, RELOAD_MS);
+  }, W.reloadMs);
+}
+
+function cancelReload() {
+  if (!me.reloading) return;
+  clearTimeout(me.reloadTimer); me.reloading = false; $('ammo').style.opacity = 1;
+}
+
+function switchWeapon(i) {
+  if (i === me.weapon || !WEAPONS[i] || me.dead) return;
+  cancelReload();
+  me.weapon = i;
+  blip(650, .06, 'triangle', .05, 200);
+  if (myAvatar) { const gs = WEAPONS[i].gunScale; myAvatar.gun.scale.set(gs[0], gs[1], gs[2]); }
+  updateAmmoHUD();
 }
 
 let hitmarkT = null;
@@ -384,7 +428,12 @@ function showHitmark() {
 }
 
 /* ---------------- HUD ---------------- */
-function updateAmmoHUD() { $('ammo').innerHTML = `${me.ammo} <small>/ ${me.reserve}</small>`; }
+function updateAmmoHUD() {
+  const mag = me.mags[me.weapon];
+  $('ammo').innerHTML = `${mag.a} <small>/ ${mag.r}</small>`;
+  $('wpnBar').innerHTML = WEAPONS.map((w,i) =>
+    `<div class="wslot${i===me.weapon?' act':''}">${i+1}&nbsp;${w.name}</div>`).join('');
+}
 function updateHpHUD() {
   $('hpFill').style.width = Math.max(0,me.hp) + '%';
   $('hpFill').style.background = me.hp > 50 ? 'linear-gradient(90deg,#27ae60,#6fd36f)'
@@ -432,6 +481,7 @@ function addPlayer(id, name, color, p) {
     av: makeAvatar(id, name, color),
     cur: { p: new THREE.Vector3(...(p||[0,0,0])), ry: 0 },
     tgt: { p: new THREE.Vector3(...(p||[0,0,0])), ry: 0 },
+    w: 0, lastW: -1,
     bot: id.startsWith('BOT'),
   };
   players[id].av.group.position.copy(players[id].cur.p);
@@ -456,7 +506,72 @@ function updateRemotes(dt) {
     pl.av.group.position.copy(pl.cur.p);
     pl.av.group.rotation.y = pl.cur.ry;
     pl.av.group.visible = !pl.dead;
+    if (pl.w !== pl.lastW) {
+      const gs = (WEAPONS[pl.w] || WEAPONS[0]).gunScale;
+      pl.av.gun.scale.set(gs[0], gs[1], gs[2]); pl.lastW = pl.w;
+    }
   }
+}
+
+/* ===========================================================
+   VOICE CHAT  (PeerJS media calls, full mesh)
+   The newcomer initiates calls to everyone already in the room.
+   A player without a mic answers listen-only, and announces
+   'vnone' so mic-owners call them instead.
+   =========================================================== */
+let localStream = null, micOn = true;
+const vOut = {};   // calls I initiated: peerId -> {call, el}
+const vIn  = {};   // calls I answered:  peerId -> {call, el}
+
+function setMicHUD(state) {
+  const el = $('micTag');
+  if (state === 'on')          { el.textContent = '🎤 voice on — M to mute';        el.style.color = '#8fd3a0'; }
+  else if (state === 'muted')  { el.textContent = '🎤 muted — M to unmute';         el.style.color = '#ffb454'; }
+  else if (state === 'blocked'){ el.textContent = '🎤 no mic — listening only';     el.style.color = '#ff8a7a'; }
+  else                         { el.textContent = '🔇 voice chat off';              el.style.color = '#64748d'; }
+}
+function toggleMic() {
+  if (!localStream) return;
+  micOn = !micOn;
+  localStream.getAudioTracks().forEach(t => t.enabled = micOn);
+  setMicHUD(micOn ? 'on' : 'muted');
+}
+function vAttach(store, pid, call) {
+  if (store[pid]) { try { store[pid].call.close(); } catch(e){} if (store[pid].el) store[pid].el.remove(); }
+  const rec = { call, el: null };
+  store[pid] = rec;
+  call.on('stream', s => {
+    const a = document.createElement('audio');
+    a.srcObject = s; a.autoplay = true; document.body.appendChild(a);
+    rec.el = a;
+  });
+  const bye = () => { if (rec.el) rec.el.remove(); if (store[pid] === rec) delete store[pid]; };
+  call.on('close', bye); call.on('error', bye);
+}
+function voiceCall(pid) {
+  if (!peer || !localStream || !pid || pid.startsWith('BOT') || pid === myId || vOut[pid] || vIn[pid]) return;
+  try { vAttach(vOut, pid, peer.call(pid, localStream)); } catch(e){}
+}
+function voiceIncoming(call) {
+  const pid = call.peer;
+  if (vOut[pid] && myId < pid) { try { call.close(); } catch(e){} return; } // dedupe: lower id keeps its own call
+  if (vOut[pid]) { try { vOut[pid].call.close(); } catch(e){} if (vOut[pid].el) vOut[pid].el.remove(); delete vOut[pid]; }
+  call.answer(localStream || undefined);
+  vAttach(vIn, pid, call);
+}
+function voiceDrop(pid) {
+  for (const store of [vOut, vIn])
+    if (store[pid]) { try { store[pid].call.close(); } catch(e){} if (store[pid].el) store[pid].el.remove(); delete store[pid]; }
+}
+async function initVoice() {
+  if (!$('voiceChk').checked) { setMicHUD('off'); return; }
+  try {
+    localStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+    localStream.getAudioTracks().forEach(t => t.enabled = micOn);
+    setMicHUD(micOn ? 'on' : 'muted');
+  } catch(e) { localStream = null; setMicHUD('blocked'); }
+  if (localStream) { for (const id in players) voiceCall(id); }  // call everyone already here
+  else sendToHost({ t:'vnone' });                                 // ask mic-owners to call me
 }
 
 /* ===========================================================
@@ -470,18 +585,13 @@ function sendToHost(msg) {
 function hostBroadcast(msg, exceptId=null) {
   for (const pid in conns) if (pid !== exceptId && conns[pid].open) conns[pid].send(msg);
 }
-function relayShot(origin, end) {
-  const m = { t:'shoot', o:[+origin.x.toFixed(2),+origin.y.toFixed(2),+origin.z.toFixed(2)],
-                          e:[+end.x.toFixed(2),+end.y.toFixed(2),+end.z.toFixed(2)] };
-  sendToHost(m);
-}
 
 /* ------- host side ------- */
 function hostHandle(fromId, m) {
   switch (m.t) {
     case 'st': {
       const pl = players[fromId]; if (!pl) return;
-      pl.tgt.p.set(m.p[0], m.p[1], m.p[2]); pl.tgt.ry = m.ry;
+      pl.tgt.p.set(m.p[0], m.p[1], m.p[2]); pl.tgt.ry = m.ry; pl.w = m.w || 0;
       break;
     }
     case 'shoot':
@@ -489,11 +599,15 @@ function hostHandle(fromId, m) {
       hostBroadcast({ ...m, id: fromId }, fromId);
       break;
     case 'hit': applyHit(fromId, m.target, m.dmg); break;
+    case 'vnone':
+      hostBroadcast({ t:'vnone', id: fromId }, fromId);
+      if (fromId !== myId) voiceCall(fromId);
+      break;
   }
 }
 
 function applyHit(byId, targetId, dmg) {
-  dmg = Math.min(Math.max(dmg|0, 0), DMG_HEAD);
+  dmg = Math.min(Math.max(dmg|0, 0), MAX_HIT_DMG);
   const isMe = targetId === myId;
   const rec = isMe ? me : players[targetId];
   if (!rec || rec.dead) return;
@@ -539,6 +653,7 @@ function tryHostWithCode(attempt) {
     if (err.type === 'unavailable-id') { peer.destroy(); tryHostWithCode(attempt+1); }
     else if (!running) menuFail('Network error: ' + err.type);
   });
+  peer.on('call', voiceIncoming);
   peer.on('connection', conn => {
     conn.on('open', () => {
       conn.on('data', m => {
@@ -558,7 +673,7 @@ function tryHostWithCode(attempt) {
         } else hostHandle(conn.peer, m);
       });
       conn.on('close', () => {
-        delete conns[conn.peer];
+        delete conns[conn.peer]; voiceDrop(conn.peer);
         if (players[conn.peer]) { centerMsg(players[conn.peer].name + ' left'); removePlayer(conn.peer); }
         hostBroadcast({ t:'prem', id: conn.peer });
       });
@@ -571,6 +686,7 @@ function clientStart(code) {
   isHost = false;
   peer = new Peer({ debug: 1 });
   let joined = false;
+  peer.on('call', voiceIncoming);
   peer.on('open', () => {
     hostConn = peer.connect(ROOM_PREFIX + code, { reliable: true });
     const failT = setTimeout(() => { if (!joined) menuFail('Room ' + code + ' not found.'); }, 8000);
@@ -601,11 +717,12 @@ function clientHandle(m) {
       for (const id in m.s) {
         if (id === myId) continue;
         const pl = players[id]; if (!pl) continue;
-        pl.tgt.p.set(m.s[id][0], m.s[id][1], m.s[id][2]); pl.tgt.ry = m.s[id][3];
+        pl.tgt.p.set(m.s[id][0], m.s[id][1], m.s[id][2]); pl.tgt.ry = m.s[id][3]; pl.w = m.s[id][4] || 0;
       }
       break;
     case 'padd': addPlayer(m.id, m.name, m.color, m.p); centerMsg(m.name + ' joined'); break;
-    case 'prem': if (players[m.id]) { centerMsg(players[m.id].name + ' left'); removePlayer(m.id); } break;
+    case 'prem': if (players[m.id]) { centerMsg(players[m.id].name + ' left'); voiceDrop(m.id); removePlayer(m.id); } break;
+    case 'vnone': voiceCall(m.id); break;
     case 'shoot': drawRemoteShot(m); break;
     case 'hp':
       if (m.id === myId) { me.hp = m.hp; flashDamage(); updateHpHUD(); }
@@ -624,8 +741,10 @@ function clientHandle(m) {
 }
 
 function drawRemoteShot(m) {
-  tracer(new THREE.Vector3(...m.o), new THREE.Vector3(...m.e), 0xff9a5a);
-  blip(700, .05, 'square', .02, -400); // distant shot
+  const W = WEAPONS[m.w] || WEAPONS[0];
+  const o = new THREE.Vector3(...m.o);
+  for (const e of m.e) tracer(o, new THREE.Vector3(...e), W.tracer);
+  blip(W.sndF * 0.8, .05, 'square', .02, -400); // distant shot
 }
 
 /* ------- shared death/spawn ------- */
@@ -641,7 +760,9 @@ function onDie(id, by) {
 }
 function onSpawn(id, p) {
   if (id === myId) {
-    me.dead = false; me.hp = 100; me.ammo = MAG_SIZE; me.reserve = RESERVE_MAX;
+    me.dead = false; me.hp = 100;
+    cancelReload();
+    me.mags = WEAPONS.map(w => ({ a: w.mag, r: w.reserve }));
     me.pos.set(p[0], p[1], p[2]); me.vel.set(0,0,0);
     updateHpHUD(); updateAmmoHUD();
     $('deadScreen').style.display = 'none'; sfxSpawn();
@@ -715,13 +836,13 @@ function updateBots(dt, now) {
           _botRay.set(eye, dir); _botRay.far = 60;
           const hits = _botRay.intersectObjects(shootables, false).filter(h => h.object.userData.pid !== id);
           let end = eye.clone().addScaledVector(dir, 60);
-          const shotMsg = { t:'shoot', id, o:[eye.x,eye.y,eye.z], e:null };
+          const shotMsg = { t:'shoot', id, o:[eye.x,eye.y,eye.z], e:null, w:0 };
           if (hits.length) {
             end = hits[0].point;
             const pid = hits[0].object.userData.pid;
-            if (pid !== undefined) applyHit(id, pid, hits[0].object.userData.head ? DMG_HEAD : DMG_BODY);
+            if (pid !== undefined) applyHit(id, pid, hits[0].object.userData.head ? WEAPONS[0].hdmg : WEAPONS[0].dmg);
           }
-          shotMsg.e = [end.x, end.y, end.z];
+          shotMsg.e = [[end.x, end.y, end.z]];
           hostBroadcast(shotMsg);
           drawRemoteShot(shotMsg);
         }
@@ -753,12 +874,12 @@ function updateBots(dt, now) {
 setInterval(() => {
   if (!running || !myId) return;
   if (isHost) {
-    const s = { [myId]: [+me.pos.x.toFixed(2), +me.pos.y.toFixed(2), +me.pos.z.toFixed(2), +me.yaw.toFixed(3)] };
+    const s = { [myId]: [+me.pos.x.toFixed(2), +me.pos.y.toFixed(2), +me.pos.z.toFixed(2), +me.yaw.toFixed(3), me.weapon] };
     for (const id in players)
-      s[id] = [+players[id].cur.p.x.toFixed(2), +players[id].cur.p.y.toFixed(2), +players[id].cur.p.z.toFixed(2), +players[id].tgt.ry.toFixed(3)];
+      s[id] = [+players[id].cur.p.x.toFixed(2), +players[id].cur.p.y.toFixed(2), +players[id].cur.p.z.toFixed(2), +players[id].tgt.ry.toFixed(3), players[id].w];
     hostBroadcast({ t:'snap', s });
   } else if (hostConn && hostConn.open) {
-    hostConn.send({ t:'st', p:[+me.pos.x.toFixed(2), +me.pos.y.toFixed(2), +me.pos.z.toFixed(2)], ry:+me.yaw.toFixed(3) });
+    hostConn.send({ t:'st', p:[+me.pos.x.toFixed(2), +me.pos.y.toFixed(2), +me.pos.z.toFixed(2)], ry:+me.yaw.toFixed(3), w: me.weapon });
   }
 }, NET_MS);
 
@@ -783,6 +904,7 @@ function enterGame() {
   updateHpHUD(); updateAmmoHUD(); refreshBoard();
   centerMsg(isHost ? 'Room ' + roomCode + ' created — share the code!' : 'Joined room ' + roomCode, 3500);
   try { audio().resume(); } catch(e){}
+  initVoice();
 }
 
 function setupMenu() {
