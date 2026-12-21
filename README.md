@@ -52,8 +52,14 @@ automatically. The bar under the room code shows the live match score.
 
 ## Maps, pickups, grenades, mobile
 
-- **Three maps** — the host picks *Arena*, *Compound* or *Towers* (a vertical
-  map with a climbable central ziggurat); everyone who joins gets the same map.
+- **Four maps** — the host picks *Arena*, *Compound*, *Towers* (a vertical map
+  with a climbable central ziggurat) or *Dust*, a big CS-style map with lanes,
+  two sites, a mid overpass and drivable vehicles; everyone who joins gets the
+  same map.
+- **Vehicles** (Dust) — walk up to a buggy and press **E** to drive. WASD
+  drives, the mouse still aims and shoots, and running an enemy over at speed
+  deals heavy damage. Press E again to get out.
+- Characters **walk with animated legs and arms**, and sit in vehicles.
 - **Pickups** glow and spin around the map: red = +50 HP, blue = full ammo,
   yellow = +2 grenades, green = ⚡ 1.45× speed for 10 s, purple = 🛡 a shield
   bubble that halves all damage for 15 s. They respawn 15 s after being taken.
