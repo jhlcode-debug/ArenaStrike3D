@@ -6,7 +6,7 @@
 'use strict';
 
 /* ---------------- constants ---------------- */
-const GAME_VER     = 5;   // bump with index.html's game.js?v= on every release
+const GAME_VER     = 6;   // bump with index.html's game.js?v= on every release
 const ROOM_PREFIX  = 'arena-strike-x7-';
 let   mapSize      = 70;          // current map width/depth (per map)
 const EYE          = 1.62;        // eye height
@@ -137,6 +137,12 @@ function addBox(x,y,z, w,h,d, color, isMap=false) {
   return m;
 }
 
+/* walkable staircase: n steps of 0.5 along +-x (dx) or +-z (dz) */
+function addStairs(x, z, dx, dz, n, w, color) {
+  for (let i = 1; i <= n; i++)
+    addBox(x + dx*i, 0, z + dz*i, dx ? 1.05 : w, 0.5*i, dx ? w : 1.05, color, true);
+}
+
 function buildShell(size, floorC, gridC, wallC) {
   const floor = new THREE.Mesh(
     new THREE.PlaneGeometry(size+4, size+4),   // ends at the walls: beyond them is sky
@@ -241,9 +247,62 @@ function onMapSwap(i, spawns) {
   refreshBoard();
 }
 
+/* ---------------- swing ropes ---------------- */
+const ropes = [];
+let swingRope = -1, swingCd = 0, swingLatch = false, swingMsgT = 0, lastVX = 0, lastVZ = 0;
+
+function addRope(x, y, z, len) {
+  const mount = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.3, 0.5),
+    new THREE.MeshLambertMaterial({ color: 0x3a4455 }));
+  mount.position.set(x, y, z); scene.add(mount); mapMeshes.push(mount);
+  const line = new THREE.Line(
+    new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(x, y, z), new THREE.Vector3(x, y - len, z)]),
+    new THREE.LineBasicMaterial({ color: 0xd8c9a3 }));
+  scene.add(line); mapMeshes.push(line);
+  const knob = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 6),
+    new THREE.MeshLambertMaterial({ color: 0xc9a86a, emissive: 0x6a5422, emissiveIntensity: 0.5 }));
+  knob.position.set(x, y - len, z); scene.add(knob); mapMeshes.push(knob);
+  ropes.push({ anchor: new THREE.Vector3(x, y, z), len, line, knob });
+}
+function buildRopes() {
+  ropes.length = 0; swingRope = -1;
+  (MAPS[mapIdx].ropes || []).forEach(r => addRope(r[0], r[1], r[2], r[3]));
+}
+/* is this body hanging on rope i's arc? (used for remote poses + visuals) */
+function ropeNear(px, py, pz) {
+  for (let i = 0; i < ropes.length; i++) {
+    const rp = ropes[i];
+    const hy = py + 1.5;
+    if (py < 0.9 || hy > rp.anchor.y - 1) continue;
+    const dx = px - rp.anchor.x, dy = hy - rp.anchor.y, dz = pz - rp.anchor.z;
+    const d = Math.sqrt(dx*dx + dy*dy + dz*dz);
+    if (d > rp.len - 1.2 && d < rp.len + 0.6) return i;
+  }
+  return -1;
+}
+function updateRopes() {
+  if (!ropes.length) return;
+  const ends = new Array(ropes.length).fill(null);
+  if (swingRope >= 0 && ropes[swingRope])
+    ends[swingRope] = new THREE.Vector3(me.pos.x, me.pos.y + 1.5, me.pos.z);
+  for (const id in players) {
+    const p = players[id];
+    if (p.dead || p.veh >= 0) continue;
+    const ri = ropeNear(p.cur.p.x, p.cur.p.y, p.cur.p.z);
+    if (ri >= 0 && !ends[ri]) ends[ri] = new THREE.Vector3(p.cur.p.x, p.cur.p.y + 1.5, p.cur.p.z);
+  }
+  for (let i = 0; i < ropes.length; i++) {
+    const rp = ropes[i];
+    const end = ends[i] || new THREE.Vector3(rp.anchor.x, rp.anchor.y - rp.len, rp.anchor.z);
+    rp.line.geometry.setFromPoints([rp.anchor, end]);
+    rp.knob.position.copy(end);
+  }
+}
+
 /* pickups: [x, y(base), z, type]  — H health, A ammo, G grenades, S speed, D shield */
 const MAPS = [
-  { name: 'ARENA', size: 70, spawns: SPAWNS, vehicles: [], portal: [0, 3.8, 0], ...DARK,
+  { name: 'ARENA', size: 70, spawns: SPAWNS, vehicles: [], portal: [0, 3.8, 0],
+    ropes: [[16, 9, 0, 5.5], [-16, 9, 0, 5.5]], ...DARK,
     pickups: [[0,0,-8,'H'],[0,0,8,'H'],[-28,1.1,-28,'A'],[28,1.1,28,'A'],[-28,1.1,28,'G'],[28,1.1,-28,'G'],[-14,1.2,-20,'S'],[14,1.2,20,'D']],
     build() {
       addBox(0,0,0, 6,2.2,6, 0x3b4c6b, true);
@@ -262,9 +321,16 @@ const MAPS = [
       addBox(-28,0, 28, 8,1.1,8, 0x33415d, true); addBox(28,0,-28, 8,1.1,8, 0x33415d, true);
       [[-20,-26],[20,26],[-26,20],[26,-20]].forEach(([x,z]) =>
         addBox(x,0,z, 1.4,4.5,1.4, 0x46597d, true));
+      // parkour: bridges over the lanes, stairs up the centre
+      addBox(0,2.15,-10, 17,0.25,1.2, 0x55606f, true);
+      addBox(0,2.15, 10, 17,0.25,1.2, 0x55606f, true);
+      addBox(0,0,4.75, 3,0.55,0.9, 0x46597d, true);
+      addBox(0,0,4.0,  3,1.1,0.9,  0x46597d, true);
+      addBox(0,0,3.25, 3,1.65,0.9, 0x46597d, true);
     }
   },
-  { name: 'COMPOUND', size: 70, spawns: SPAWNS, vehicles: [], portal: [0, 4, 0], ...DARK,
+  { name: 'COMPOUND', size: 70, spawns: SPAWNS, vehicles: [], portal: [0, 4, 0],
+    ropes: [[0, 10, 0, 5], [0, 9, -12, 5.5]], ...DARK,
     pickups: [[0,0,0,'H'],[0,0,-24,'H'],[27,2.8,-12,'A'],[-27,2.8,12,'A'],[0,1.5,-12,'G'],[0,1.5,12,'G'],[24,1.4,-6,'S'],[-24,1.4,6,'D']],
     build() {
       const w1 = 0x4a4258, w2 = 0x5d5370, cr = 0x6b5436;
@@ -286,9 +352,12 @@ const MAPS = [
       // corner pillars
       addBox(-24,0,-24, 1.6,5,1.6, w2, true); addBox(24,0,24, 1.6,5,1.6, w2, true);
       addBox(-24,0, 24, 1.6,5,1.6, w2, true); addBox(24,0,-24, 1.6,5,1.6, w2, true);
+      // staircase onto the central building roof (walk across to the portal bridge)
+      addStairs(14, 2.3, -1, 0, 8, 2.4, cr);
     }
   },
-  { name: 'TOWERS', size: 70, spawns: SPAWNS, vehicles: [], portal: [0, 3.6, 0], ...DARK,
+  { name: 'TOWERS', size: 70, spawns: SPAWNS, vehicles: [], portal: [0, 3.6, 0],
+    ropes: [[0, 11, 0, 6]], ...DARK,
     pickups: [[0,3.6,0,'D'],[20,2.8,20,'S'],[-20,2.8,-20,'S'],[-20,2.8,20,'A'],[20,2.8,-20,'G'],[0,1.3,-16,'H'],[0,1.3,16,'H']],
     build() {
       const t1 = 0x3f5a52, t2 = 0x4f7066, cr = 0x6b5436;
@@ -310,9 +379,13 @@ const MAPS = [
       addBox(-26,0,-8, 2,2.6,2, t2, true); addBox(26,0,8, 2,2.6,2, t2, true);
       // tall pillars
       addBox(-26,0,26, 1.6,5.5,1.6, t1, true); addBox(26,0,-26, 1.6,5.5,1.6, t1, true);
+      // skywalks linking the corner towers along each flank
+      addBox( 20,2.55,0, 1.2,0.25,35, t2, true);
+      addBox(-20,2.55,0, 1.2,0.25,35, t2, true);
     }
   },
   { name: 'DUST', size: 150, portal: [0, 4, 0],
+    ropes: [[0, 11, 4, 6.5], [0, 11, -4, 6.5]],
     floor: 0x3b3425, grid: [0x4a4231, 0x443c2c], wall: 0x6e5f44,
     spawns: [[-60,0,-60],[60,0,60],[-60,0,60],[60,0,-60],[0,0,-68],[0,0,68],[-68,0,0],[68,0,0],[-30,0,-55],[30,0,55]],
     vehicles: [[-62,-20,0],[62,20,3.14],[-20,62,1.57],[20,-62,-1.57]],
@@ -346,9 +419,12 @@ const MAPS = [
       addBox(-30,0,58, 4,2,2.5, s3, true);    addBox(30,0,-58, 4,2,2.5, s3, true);
       // corner watch pillars
       addBox(-68,0,-30, 2,6,2, s2, true); addBox(68,0,30, 2,6,2, s2, true);
+      // staircase up the NW building: its roof becomes a sniper perch
+      addStairs(-21.2, -22, 0, 1, 12, 3, st);
     }
   },
   { name: 'SKYLINE', size: 110, portal: [0, 14, 0],
+    ropes: [[-24, 13, -34, 5], [22, 13, -34, 5], [0, 12, 10, 8.6]],
     floor: 0x20242e, grid: [0x303848, 0x2a3140], wall: 0x39455e,
     spawns: [[-28,0,-20],[24,0,22],[-24,0,24],[22,0,-20],[0,0,-26],[0,0,26],
              [-36,6,-34],[28,6,-34],[12,7,32],[30,8.5,-2]],
@@ -384,6 +460,7 @@ const MAPS = [
     }
   },
   { name: 'ASCENT', size: 90, portal: [0, 16, 0],
+    ropes: [[10.5, 9.5, 9.5, 5], [-9.2, 16, 6.6, 6], [0, 21, -9, 5.5]],
     floor: 0x241f33, grid: [0x37304d, 0x2e2840], wall: 0x453a63,
     spawns: [[-20,0,-20],[20,0,20],[-20,0,20],[20,0,-20],[0,0,-30],[0,0,30],[-30,0,0],[30,0,0]],
     vehicles: [],
@@ -403,8 +480,9 @@ const MAPS = [
       addMover(-16, 8, 3, 3, 0, 7, 9);
       // corner towers with a long tightrope between two of them
       addBox( 28,0, 28, 10,6,10, t2, true);  addBox(-28,0, 28, 10,5,10, st, true);
-      addBox( 28,0,-28, 10,7,10, t1, true);  addBox(-28,0,-28, 10,5,10, t2, true);
+      addBox( 28,0,-28, 10,6,10, t1, true);  addBox(-28,0,-28, 10,5,10, t2, true);
       addBox(28, 5.75, 0, 0.6,0.25,46, rp, true);   // tightrope spanning the east side
+      addStairs(22.3, -34, 0, 1, 11, 3, st);        // stairs up the NE tower's west face
       // staircase up the SW tower
       for (let i = 1; i <= 10; i++) addBox(-28, 0, 12 + i, 3, 0.5*i, 1.05, st, true);
       // ground cover
@@ -435,6 +513,7 @@ function loadMap(i) {
   buildVehicles();
   buildCannons();
   buildPortal();
+  buildRopes();
 }
 
 /* ---------------- pickups ---------------- */
@@ -564,6 +643,11 @@ function animatePose(av, phase, amp, pose) {
   if (pose === 'fly') {   // superman: legs trailing, arms forward
     av.legL.rotation.x = av.legR.rotation.x = 0.4;
     av.armL.rotation.x = av.armR.rotation.x = -2.4;
+    return;
+  }
+  if (pose === 'hang') {  // hanging from a rope: arms up, legs tucked
+    av.legL.rotation.x = av.legR.rotation.x = 0.35;
+    av.armL.rotation.x = av.armR.rotation.x = -2.95;
     return;
   }
   const s = Math.sin(phase) * amp;
@@ -1078,6 +1162,48 @@ function updateLocal(dt) {
     checkPickups(performance.now());
     return;
   }
+  if (swingRope >= 0) {        // hanging on a rope: pendulum physics
+    const rp = ropes[swingRope];
+    if (!rp) { swingRope = -1; return; }
+    if (!keys['Space']) swingLatch = false;
+    let fx = 0, fz = 0;        // pump the swing with move keys
+    if (keys['KeyW']) fz += 1; if (keys['KeyS']) fz -= 1;
+    if (keys['KeyA']) fx -= 1; if (keys['KeyD']) fx += 1;
+    fx += joyX; fz -= joyY;
+    const sin = Math.sin(me.yaw), cos = Math.cos(me.yaw);
+    me.vel.x += (fx*cos - fz*sin) * 9 * dt;
+    me.vel.z += (-fx*sin - fz*cos) * 9 * dt;
+    me.vel.y += (features.lowg ? -8 : GRAVITY) * dt;
+    me.onGround = false;
+    me.pos.x += me.vel.x * dt; collideAxis(me.pos, 'x');
+    me.pos.z += me.vel.z * dt; collideAxis(me.pos, 'z');
+    me.pos.y += me.vel.y * dt;
+    if (me.pos.y <= 0) { me.pos.y = 0; me.vel.y = 0; me.onGround = true; }
+    else collideAxis(me.pos, 'y');
+    // keep the hands on the rope: pull back inside the sphere, kill outward speed
+    const dvx = me.pos.x - rp.anchor.x, dvy = me.pos.y + 1.5 - rp.anchor.y, dvz = me.pos.z - rp.anchor.z;
+    const dist = Math.sqrt(dvx*dvx + dvy*dvy + dvz*dvz);
+    if (dist > rp.len) {
+      const k = rp.len / dist;
+      me.pos.x = rp.anchor.x + dvx * k;
+      me.pos.y = rp.anchor.y + dvy * k - 1.5;
+      me.pos.z = rp.anchor.z + dvz * k;
+      const nx = dvx / dist, ny = dvy / dist, nz = dvz / dist;
+      const vr = me.vel.x*nx + me.vel.y*ny + me.vel.z*nz;
+      if (vr > 0) { me.vel.x -= nx*vr; me.vel.y -= ny*vr; me.vel.z -= nz*vr; }
+    }
+    // let go on a fresh SPACE press (or when feet touch down)
+    if ((keys['Space'] && !swingLatch) || me.onGround) {
+      if (!me.onGround) me.vel.y += 2.5;
+      swingRope = -1; swingCd = performance.now() + 600;
+      blip(640, .08, 'triangle', .06, 300);
+    }
+    vmMove = 0;
+    if ((locked || fallbackLook || IS_TOUCH) && ((mouseDown && WEAPONS[me.weapon].auto) || mouseClicked)) tryShoot();
+    mouseClicked = false;
+    checkPickups(performance.now());
+    return;
+  }
   let sp = keys['ShiftLeft']||keys['ShiftRight'] ? SPRINT : WALK;
   if (me.speedUntil > performance.now()) sp *= 1.45;
   let fx = 0, fz = 0;
@@ -1102,13 +1228,35 @@ function updateLocal(dt) {
   } else me.stepAcc = 0.3;
 
   me.onGround = false;
-  me.pos.x += vx*dt;              collideAxis(me.pos,'x');
-  me.pos.z += vz*dt;              collideAxis(me.pos,'z');
+  me.pos.x += (vx + me.vel.x)*dt; collideAxis(me.pos,'x');   // vel.x/z = carried swing momentum
+  me.pos.z += (vz + me.vel.z)*dt; collideAxis(me.pos,'z');
   me.pos.y += me.vel.y*dt;
   const outside = features.fly &&
     (Math.abs(me.pos.x) > mapSize/2 + 1.2 || Math.abs(me.pos.z) > mapSize/2 + 1.2);
   if (me.pos.y <= 0 && !outside) { me.pos.y = 0; me.vel.y = 0; me.onGround = true; }
   else collideAxis(me.pos,'y');
+
+  // swing-momentum decay + rope grab
+  const mdk = Math.pow(me.onGround ? 0.0001 : 0.5, dt);
+  me.vel.x *= mdk; me.vel.z *= mdk;
+  lastVX = vx + me.vel.x; lastVZ = vz + me.vel.z;
+  if (!me.onGround && ropes.length && performance.now() > swingCd) {
+    const hy = me.pos.y + 1.5;
+    for (let i = 0; i < ropes.length; i++) {
+      const rp = ropes[i];
+      if (Math.hypot(me.pos.x - rp.anchor.x, me.pos.z - rp.anchor.z) < 1.35 &&
+          hy < rp.anchor.y - rp.len * 0.3 && hy > rp.anchor.y - rp.len - 0.6) {
+        swingRope = i; swingLatch = !!keys['Space'];
+        me.vel.x = lastVX; me.vel.z = lastVZ;
+        blip(520, .09, 'triangle', .07, 250);
+        if (performance.now() > swingMsgT) {
+          swingMsgT = performance.now() + 6000;
+          centerMsg('🪢 Swinging — press SPACE to let go', 1500);
+        }
+        break;
+      }
+    }
+  }
 
   if (features.fly) {
     // beyond the walls there is no ground: fall too far and you're gone
@@ -1181,6 +1329,10 @@ function updateCamera(dt) {
       myAvatar.group.position.set(me.pos.x, 0.62, me.pos.z);
       myAvatar.group.rotation.y = vehicles[me.veh].yaw;
       animatePose(myAvatar, 0, 0, 'seat');
+    } else if (swingRope >= 0) {
+      myAvatar.group.position.copy(me.pos);
+      myAvatar.group.rotation.y = me.yaw;
+      animatePose(myAvatar, 0, 0, 'hang');
     } else if (features.fly && me.pos.y > 2.6 && !me.onGround) {
       myAvatar.group.position.copy(me.pos);
       myAvatar.group.rotation.y = me.yaw;
@@ -1621,7 +1773,9 @@ function updateRemotes(dt) {
     } else {
       pl.av.group.position.copy(pl.cur.p);
       pl.av.group.rotation.y = pl.cur.ry;
-      if (features.fly && pl.cur.p.y > 2.6) {
+      if (ropes.length && ropeNear(pl.cur.p.x, pl.cur.p.y, pl.cur.p.z) >= 0) {
+        animatePose(pl.av, 0, 0, 'hang');
+      } else if (features.fly && pl.cur.p.y > 2.6) {
         animatePose(pl.av, 0, 0, 'fly');
       } else {
         // walk cycle from horizontal speed
@@ -2073,7 +2227,7 @@ function onDie(id, by) {
         vp: [+v.pos.x.toFixed(2), +v.pos.z.toFixed(2), +v.yaw.toFixed(3)] });
       me.veh = -1; me.thirdPerson = wasThird;
     }
-    me.dead = true; me.hp = 0; zoomed = false; updateHpHUD(); sfxDie();
+    me.dead = true; me.hp = 0; zoomed = false; swingRope = -1; updateHpHUD(); sfxDie();
     $('deadScreen').style.display = 'flex';
     $('deadTxt').textContent = 'Eliminated by ' + nameOf(by) + ' — respawning…';
   } else if (players[id]) {
@@ -2086,7 +2240,7 @@ function onSpawn(id, p) {
     cancelReload();
     me.mags = WEAPONS.map(w => ({ a: w.mag, r: w.reserve }));
     me.nades = 3; updateNadeHUD();
-    me.shieldUntil = 0; me.speedUntil = 0; me.veh = -1; me.fellSent = false;
+    me.shieldUntil = 0; me.speedUntil = 0; me.veh = -1; me.fellSent = false; swingRope = -1;
     me.pos.set(p[0], p[1], p[2]); me.vel.set(0,0,0);
     me.yaw = Math.atan2(me.pos.x, me.pos.z); me.pitch = 0; // face arena centre
     updateHpHUD(); updateAmmoHUD();
@@ -2400,6 +2554,7 @@ function loop() {
     updateMeteors(dt, now);
     updateMovers();
     updatePortal(dt, now);
+    updateRopes();
     updateCamera(dt);
     updateViewModel(dt, now);
     updateTracers(dt);
