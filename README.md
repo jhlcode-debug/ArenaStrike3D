@@ -86,6 +86,16 @@ automatically. The bar under the room code shows the live match score.
 - **Vehicles** (Dust) — walk up to a buggy and press **E** to drive. WASD
   drives, the mouse still aims and shoots, and running an enemy over at speed
   deals heavy damage. Press E again to get out.
+- **Tron light cycles** (every map) — sleek neon motorbikes (cyan and orange)
+  that ride faster and corner harder than the buggies, leaning into turns.
+  While you ride, a glowing light wall trails behind you: anyone who touches
+  it — on foot or on a bike, including you — is instantly destroyed. Box
+  enemies in like the Tron movies, then press **E** to hop off (the wall
+  lingers before fading).
+- **In-game menu (P)** — press **P** mid-match for the game menu: the host
+  can switch the whole room to any level and tune light-cycle speed
+  (0.7×/1×/1.5×) and trail length (4s/9s/16s); everyone else sees the current
+  settings. ⚙ button on touch screens.
 - Characters **walk with animated legs and arms**, and sit in vehicles.
 
 ## Radar & kill streaks
