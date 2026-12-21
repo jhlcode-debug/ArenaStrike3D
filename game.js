@@ -6,7 +6,7 @@
 'use strict';
 
 /* ---------------- constants ---------------- */
-const GAME_VER     = 6;   // bump with index.html's game.js?v= on every release
+const GAME_VER     = 7;   // bump with index.html's game.js?v= on every release
 const ROOM_PREFIX  = 'arena-strike-x7-';
 let   mapSize      = 70;          // current map width/depth (per map)
 const EYE          = 1.62;        // eye height
@@ -303,7 +303,7 @@ function updateRopes() {
 const MAPS = [
   { name: 'ARENA', size: 70, spawns: SPAWNS, vehicles: [], portal: [0, 3.8, 0],
     ropes: [[16, 9, 0, 5.5], [-16, 9, 0, 5.5]], ...DARK,
-    pickups: [[0,0,-8,'H'],[0,0,8,'H'],[-28,1.1,-28,'A'],[28,1.1,28,'A'],[-28,1.1,28,'G'],[28,1.1,-28,'G'],[-14,1.2,-20,'S'],[14,1.2,20,'D']],
+    pickups: [[0,0,-8,'H'],[0,0,8,'H'],[-28,1.1,-28,'A'],[28,1.1,28,'A'],[-28,1.1,28,'G'],[28,1.1,-28,'G'],[-14,1.2,-20,'S'],[14,1.2,20,'D'],[19.5,7.1,0,'S']],
     build() {
       addBox(0,0,0, 6,2.2,6, 0x3b4c6b, true);
       addBox(0,2.2,0, 3,1.6,3, 0x46597d, true);
@@ -327,11 +327,22 @@ const MAPS = [
       addBox(0,0,4.75, 3,0.55,0.9, 0x46597d, true);
       addBox(0,0,4.0,  3,1.1,0.9,  0x46597d, true);
       addBox(0,0,3.25, 3,1.65,0.9, 0x46597d, true);
+      // sky-ring obby: 32 floating pads circle the whole arena at wave heights
+      for (let i = 0; i < 32; i++) {
+        const a = i * Math.PI / 16;
+        addBox(Math.cos(a)*25, 1.4 + 1.3*Math.sin(i*0.7), Math.sin(a)*25, 2.6, 0.5, 2.6,
+               i % 2 ? 0x50607f : 0x3b4c6b, true);
+      }
+      // perch chain: hop east from the portal block to a reward perch
+      addBox(5,3.9,0, 2.2,0.5,2.2, 0x46597d, true);
+      addBox(8.5,4.7,0, 2.2,0.5,2.2, 0x50607f, true);
+      addBox(12,5.5,0, 2.2,0.5,2.2, 0x46597d, true);
+      addBox(19.5,6.5,0, 3,0.6,3, 0x50607f, true);
     }
   },
   { name: 'COMPOUND', size: 70, spawns: SPAWNS, vehicles: [], portal: [0, 4, 0],
-    ropes: [[0, 10, 0, 5], [0, 9, -12, 5.5]], ...DARK,
-    pickups: [[0,0,0,'H'],[0,0,-24,'H'],[27,2.8,-12,'A'],[-27,2.8,12,'A'],[0,1.5,-12,'G'],[0,1.5,12,'G'],[24,1.4,-6,'S'],[-24,1.4,6,'D']],
+    ropes: [[0, 10, 0, 5], [0, 9, -12, 5.5], [0, 13, 18, 6]], ...DARK,
+    pickups: [[0,0,0,'H'],[0,0,-24,'H'],[27,2.8,-12,'A'],[-27,2.8,12,'A'],[0,1.5,-12,'G'],[0,1.5,12,'G'],[24,1.4,-6,'S'],[-24,1.4,6,'D'],[0,10,26,'A']],
     build() {
       const w1 = 0x4a4258, w2 = 0x5d5370, cr = 0x6b5436;
       // central split building with a 2 m corridor + bridge above it
@@ -354,11 +365,18 @@ const MAPS = [
       addBox(-24,0, 24, 1.6,5,1.6, w2, true); addBox(24,0,-24, 1.6,5,1.6, w2, true);
       // staircase onto the central building roof (walk across to the portal bridge)
       addStairs(14, 2.3, -1, 0, 8, 2.4, cr);
+      // watchtower playground: 10 m tower ringed by a floating pad spiral,
+      // with a leap-of-faith rope back toward the centre
+      addBox(0,0,26, 6,10,6, w1, true);
+      for (let i = 1; i <= 8; i++) {
+        const a = i * 0.785;
+        addBox(Math.cos(a)*6.5, i*1.15, 26 + Math.sin(a)*6.5, 2.2, 0.5, 2.2, i % 2 ? w2 : cr, true);
+      }
     }
   },
   { name: 'TOWERS', size: 70, spawns: SPAWNS, vehicles: [], portal: [0, 3.6, 0],
     ropes: [[0, 11, 0, 6]], ...DARK,
-    pickups: [[0,3.6,0,'D'],[20,2.8,20,'S'],[-20,2.8,-20,'S'],[-20,2.8,20,'A'],[20,2.8,-20,'G'],[0,1.3,-16,'H'],[0,1.3,16,'H']],
+    pickups: [[0,3.6,0,'D'],[20,2.8,20,'S'],[-20,2.8,-20,'S'],[-20,2.8,20,'A'],[20,2.8,-20,'G'],[0,1.3,-16,'H'],[0,1.3,16,'H'],[0,12.6,0,'S']],
     build() {
       const t1 = 0x3f5a52, t2 = 0x4f7066, cr = 0x6b5436;
       // central 3-step ziggurat (each step is jumpable)
@@ -382,6 +400,12 @@ const MAPS = [
       // skywalks linking the corner towers along each flank
       addBox( 20,2.55,0, 1.2,0.25,35, t2, true);
       addBox(-20,2.55,0, 1.2,0.25,35, t2, true);
+      // hell-tower crown: pads spiral from the ziggurat top to a crown platform
+      for (let i = 1; i <= 8; i++) {
+        const a = i * 0.55;
+        addBox(Math.cos(a)*7.5, 3.0 + i*1.1, Math.sin(a)*7.5, 2.4, 0.5, 2.4, i % 2 ? t1 : t2, true);
+      }
+      addBox(0, 12, 0, 5, 0.6, 5, t2, true);
     }
   },
   { name: 'DUST', size: 150, portal: [0, 4, 0],
@@ -390,7 +414,8 @@ const MAPS = [
     spawns: [[-60,0,-60],[60,0,60],[-60,0,60],[60,0,-60],[0,0,-68],[0,0,68],[-68,0,0],[68,0,0],[-30,0,-55],[30,0,55]],
     vehicles: [[-62,-20,0],[62,20,3.14],[-20,62,1.57],[20,-62,-1.57]],
     pickups: [[-52,1.2,-52,'A'],[52,1.2,52,'A'],[0,4,0,'D'],[-52,0,52,'S'],[52,0,-52,'S'],
-              [0,0,-40,'H'],[0,0,40,'H'],[-40,0,0,'G'],[40,0,0,'G'],[0,0,-68,'H'],[0,0,68,'H']],
+              [0,0,-40,'H'],[0,0,40,'H'],[-40,0,0,'G'],[40,0,0,'G'],[0,0,-68,'H'],[0,0,68,'H'],
+              [10,5.7,-30,'A'],[10,5.7,30,'G']],
     build() {
       const s1 = 0xa08457, s2 = 0x8a7049, s3 = 0x6e5a3c, st = 0x7d6e52;
       // four big buildings forming lanes
@@ -421,16 +446,22 @@ const MAPS = [
       addBox(-68,0,-30, 2,6,2, s2, true); addBox(68,0,30, 2,6,2, s2, true);
       // staircase up the NW building: its roof becomes a sniper perch
       addStairs(-21.2, -22, 0, 1, 12, 3, st);
+      // elevated highway: a 120 m run on pillars crossing the whole map,
+      // stairs at both ends; it merges onto the east building's roof mid-way
+      addBox(10, 5.2, 0, 4, 0.5, 120, st, true);
+      for (const pz of [-45, -15, 15, 45]) addBox(10, 0, pz, 2, 5.2, 2, s3, true);
+      addStairs(24, -58, -1, 0, 11, 3, s2);   // side-on stairs: climb west onto the deck
+      addStairs(24,  58, -1, 0, 11, 3, s2);
     }
   },
   { name: 'SKYLINE', size: 110, portal: [0, 14, 0],
-    ropes: [[-24, 13, -34, 5], [22, 13, -34, 5], [0, 12, 10, 8.6]],
+    ropes: [[-24, 13, -34, 5], [22, 13, -34, 5], [0, 12, 10, 8.6], [22, 19, -8, 9]],
     floor: 0x20242e, grid: [0x303848, 0x2a3140], wall: 0x39455e,
     spawns: [[-28,0,-20],[24,0,22],[-24,0,24],[22,0,-20],[0,0,-26],[0,0,26],
              [-36,6,-34],[28,6,-34],[12,7,32],[30,8.5,-2]],
     vehicles: [],
     pickups: [[-36,6,-34,'A'],[30,10,14,'S'],[-4,9,-34,'D'],[12,7.5,-34,'H'],[12,7,32,'A'],
-              [0,0,-20,'H'],[0,0,20,'H'],[-20,0,0,'G'],[20,0,0,'G'],[-36,8,2,'S']],
+              [0,0,-20,'H'],[0,0,20,'H'],[-20,0,0,'G'],[20,0,0,'G'],[-36,8,2,'S'],[-38,18,34,'D']],
     build() {
       const b1 = 0x3a4a68, b2 = 0x2f3c58, b3 = 0x47587a, st = 0x586a8c, rp = 0x8a8f99;
       // rooftop ring: 4 m gaps, small height steps — made for jumping
@@ -457,6 +488,16 @@ const MAPS = [
       // street clutter
       addBox(-12,0,-14, 3,2,3, 0x6b5436, true); addBox(12,0,14, 3,2,3, 0x6b5436, true);
       addBox(14,0,-12, 2.5,1.4,2.5, 0x7d6440, true); addBox(-14,0,12, 2.5,1.4,2.5, 0x7d6440, true);
+      // construction crane over the east ring — a 9 m swing rope hangs off the jib
+      addBox(42,0,-8, 2.5,20,2.5, st, true);           // mast
+      addBox(32.5,19,-8, 25,0.8,2, b3, true);          // jib (tip clears the roof edge)
+      addBox(46.5,19,-8, 5,1.4,2.4, b1, true);         // counterweight
+      // supertower: tallest roof in the game, served by its own elevator
+      addBox(-38,0,34, 8,18,8, b3, true);
+      addMover(-32, 34, 3, 3, 0, 17.5, 10);
+      // floating pad chain: west ring roof → central tower balcony
+      addBox(-26,6.9,0, 2.6,0.5,2.6, b1, true);  addBox(-20,7.3,-2, 2.6,0.5,2.6, b2, true);
+      addBox(-14,7.7,-4, 2.6,0.5,2.6, b1, true); addBox(-9,8.1,-6, 2.6,0.5,2.6, b2, true);
     }
   },
   { name: 'ASCENT', size: 90, portal: [0, 16, 0],
@@ -465,7 +506,8 @@ const MAPS = [
     spawns: [[-20,0,-20],[20,0,20],[-20,0,20],[20,0,-20],[0,0,-30],[0,0,30],[-30,0,0],[30,0,0]],
     vehicles: [],
     pickups: [[-9.2,8.4,6.6,'S'],[-8.5,12,-4.2,'D'],[0,0,-20,'H'],[0,0,20,'H'],
-              [-20,0,0,'A'],[20,0,0,'A'],[28,6,28,'G'],[-28,5,-28,'G']],
+              [-20,0,0,'A'],[20,0,0,'A'],[28,6,28,'G'],[-28,5,-28,'G'],
+              [0,25.4,0,'S'],[1.8,25.4,1.8,'H']],
     build() {
       const t1 = 0x4a3f63, t2 = 0x5d4f7c, st = 0x6e628f, rp = 0x8a8f99;
       // central spire — the portal crowns it
@@ -488,6 +530,13 @@ const MAPS = [
       // ground cover
       addBox(-14,0,-8, 3,2,3, 0x6b5436, true); addBox(14,0,8, 3,2,3, 0x6b5436, true);
       addBox(8,0,-16, 2.5,1.4,2.5, 0x7d6440, true); addBox(-8,0,16, 2.5,1.4,2.5, 0x7d6440, true);
+      // heaven climb: the spiral keeps going past the spire, shrinking pads
+      // winding up to a sky sanctuary — the "Only Up" finale
+      for (let i = 1; i <= 8; i++) {
+        const a = 4.68 + i * 0.55, r = 7.7 - 0.35 * i;
+        addBox(Math.cos(a)*r, 15.1 + i*1.1, Math.sin(a)*r, 2.2, 0.5, 2.2, i % 2 ? t2 : st, true);
+      }
+      addBox(0, 24.6, 0, 7, 0.8, 7, t2, true);
     }
   },
 ];
