@@ -6,7 +6,7 @@
 'use strict';
 
 /* ---------------- constants ---------------- */
-const GAME_VER     = 11;  // bump with index.html's game.js?v= on every release
+const GAME_VER     = 12;  // bump with index.html's game.js?v= on every release
 const ROOM_PREFIX  = 'arena-strike-x7-';
 let   mapSize      = 70;          // current map width/depth (per map)
 const EYE          = 1.62;        // eye height
@@ -598,26 +598,26 @@ const MAPS = [
       addBox(0, 24.6, 0, 7, 0.8, 7, t2, true);
     }
   },
-  { name: 'THE GRID', size: 200, portal: [0, 1.8, 0],
-    base: { d: 8, rects: [[-30,30,-30,30]],
-            holes: [[-30,-13.9,-2.5,2.5],[13.9,30,-2.5,2.5],[-2.5,2.5,21,26],[-2.5,2.5,-26,-21]] },
-    cycles: [[-80,-80,0.79],[80,80,3.93],[-80,80,2.36],[80,-80,5.5],
-             [-20,-90,0],[20,90,3.14],[-90,20,1.57],[90,-20,-1.57],
+  { name: 'THE GRID', size: 240, portal: [0, 1.8, 0],
+    base: { d: 8, rects: [[-45,45,-45,45]],
+            holes: [[-45,-28.9,-2.5,2.5],[28.9,45,-2.5,2.5],[-2.5,2.5,36,41],[-2.5,2.5,-41,-36]] },
+    cycles: [[-100,-100,0.79],[100,100,3.93],[-100,100,2.36],[100,-100,5.5],
+             [-20,-110,0],[20,110,3.14],[-110,20,1.57],[110,-20,-1.57],
              [27,42,0],[-27,-42,3.14]],
-    ropes: [[20, 12, 0, 8.5], [-20, 12, 0, 8.5], [0, 12, 75, 8.5], [0, 12, -75, 8.5]],
+    ropes: [[20, 12, 0, 8.5], [-20, 12, 0, 8.5], [0, 12, 85, 8.5], [0, 12, -85, 8.5]],
     floor: 0x04060c, grid: [0x1a7c8e, 0x0a3a46], wall: 0x0d1626,
-    spawns: [[-90,0,-90],[90,0,90],[-90,0,90],[90,0,-90],[0,0,-94],[0,0,94],[-94,0,0],[94,0,0],
-             [35,5.9,35],[-35,5.9,-35],[0,-8,14]],
+    spawns: [[-110,0,-110],[110,0,110],[-110,0,110],[110,0,-110],[0,0,-114],[0,0,114],[-114,0,0],[114,0,0],
+             [35,5.9,35],[-35,5.9,-35],[0,-8,20]],
     vehicles: [],
-    pickups: [[0,1.8,0,'D'],[0,0,-50,'H'],[0,0,50,'H'],[-50,0,50,'G'],[50,0,-50,'G'],
-              [-90,0,0,'S'],[90,0,0,'S'],[82,18,82,'D'],[35,5.9,20,'A'],[-35,5.9,-20,'A'],
-              [27,0,27,'H'],[-27,0,-27,'H'],[50,0,42,'S'],[-50,0,-42,'A'],
-              [0,-8,0,'D'],[18,-8,18,'H'],[-18,-8,-18,'H'],[18,-8,-18,'A'],[-18,-8,18,'G']],
+    pickups: [[0,1.8,0,'D'],[0,0,-60,'H'],[0,0,60,'H'],[-60,0,60,'G'],[60,0,-60,'G'],
+              [-110,0,0,'S'],[110,0,0,'S'],[100,18,100,'D'],[35,5.9,20,'A'],[-35,5.9,-20,'A'],
+              [27,0,27,'H'],[-27,0,-27,'H'],[60,0,42,'S'],[-60,0,-42,'A'],
+              [0,-8,0,'D'],[28,-8,28,'H'],[-28,-8,-28,'H'],[28,-8,-28,'A'],[-28,-8,28,'G']],
     build() {
       const dk = 0x0b1322, dk2 = 0x101c30, cy = 0x35e0ff, og = 0xff9b35;
       // neon rim running along the arena walls
-      addGlow(0, 4.55, -99.5, 199, 0.35, 0.3, cy); addGlow(0, 4.55, 99.5, 199, 0.35, 0.3, cy);
-      addGlow(-99.5, 4.55, 0, 0.3, 0.35, 199, cy); addGlow(99.5, 4.55, 0, 0.3, 0.35, 199, cy);
+      addGlow(0, 4.55, -119.5, 239, 0.35, 0.3, cy); addGlow(0, 4.55, 119.5, 239, 0.35, 0.3, cy);
+      addGlow(-119.5, 4.55, 0, 0.3, 0.35, 239, cy); addGlow(119.5, 4.55, 0, 0.3, 0.35, 239, cy);
       // disc-wars platform at the centre (portal crowns it)
       addBox(0,0,0, 30,1.2,30, dk, true);
       addBox(0,1.2,0, 22,0.55,22, dk2, true);
@@ -647,57 +647,70 @@ const MAPS = [
         addBox(x,0,z, w,2.6,d, dk, true);
         addGlow(x, 2.62, z, Math.max(0.5, w-0.9), 0.18, Math.max(0.5, d-0.9), c);
       };
-      bar(-50,30, 40,2, og);  bar(-25,55, 2,40, cy);
-      bar(50,-30, 40,2, cy);  bar(25,-55, 2,40, og);
-      bar(0,-80, 60,2, og);   bar(0,80, 60,2, cy);
-      bar(-80,0, 2,60, og);   bar(80,0, 2,60, cy);
+      bar(-55,32, 40,2, og);  bar(-28,58, 2,40, cy);
+      bar(55,-32, 40,2, cy);  bar(28,-58, 2,40, og);
+      bar(0,-95, 60,2, og);   bar(0,95, 60,2, cy);
+      bar(-95,0, 2,60, og);   bar(95,0, 2,60, cy);
+      bar(-75,-70, 30,2, cy); bar(75,70, 30,2, og);
       // the sub-grid pit: a basement arena under the disc platform.
       // stairs descend from east and west, elevators rise at north and south,
       // and every opening is marked by a glowing lip that bikes bounce off
-      addStairsDown(-30.5, 0, 1, 0, 16, 5, dk);
-      addStairsDown(30.5, 0, -1, 0, 16, 5, dk);
-      addMover(0, 23.5, 3, 3, -8.2, 0.25, 8);
-      addMover(0, -23.5, 3, 3, -8.2, 0.25, 8, 4);
-      addGlow(0, -1.45, 12, 24, 0.12, 0.4, cy);   // pit ceiling light lines
-      addGlow(0, -1.45, -12, 24, 0.12, 0.4, og);
-      const lip = (x,z,w,d) => { addBox(x,0,z, w,0.6,d, dk, true); addGlow(x,0.62,z, Math.max(0.4,w-0.4),0.12,Math.max(0.4,d-0.4), og); };
-      lip(-22,-2.8, 16.2,0.6); lip(-22,2.8, 16.2,0.6);    // west stair shaft
-      lip(22,-2.8, 16.2,0.6);  lip(22,2.8, 16.2,0.6);     // east stair shaft
-      lip(0,20.7, 5.6,0.6); lip(0,26.3, 5.6,0.6); lip(-2.8,23.5, 0.6,5); lip(2.8,23.5, 0.6,5);
-      lip(0,-20.7, 5.6,0.6); lip(0,-26.3, 5.6,0.6); lip(-2.8,-23.5, 0.6,5); lip(2.8,-23.5, 0.6,5);
-      [[-12,-12],[12,12],[-12,12],[12,-12]].forEach(([px,pz],i) => {   // pit pillars
-        addBox(px, -8, pz, 2, 7, 2, dk2, true);
+      addStairsDown(-45.5, 0, 1, 0, 16, 5, dk);
+      addStairsDown(45.5, 0, -1, 0, 16, 5, dk);
+      addMover(0, 38.5, 3, 3, -8.2, 0.25, 8);
+      addMover(0, -38.5, 3, 3, -8.2, 0.25, 8, 4);
+      addGlow(0, -1.45, 15, 70, 0.12, 0.4, cy);   // pit ceiling light lines
+      addGlow(0, -1.45, -15, 70, 0.12, 0.4, og);
+      addGlow(15, -1.45, 0, 0.4, 0.12, 70, og);
+      addGlow(-15, -1.45, 0, 0.4, 0.12, 70, cy);
+      const lip = (x,z,w,d) => { addBox(x,0,z, w,0.52,d, dk, true); addGlow(x,0.54,z, Math.max(0.4,w-0.4),0.12,Math.max(0.4,d-0.4), og); };
+      lip(-37,-2.8, 16.2,0.6); lip(-37,2.8, 16.2,0.6);    // west stair shaft
+      lip(37,-2.8, 16.2,0.6);  lip(37,2.8, 16.2,0.6);     // east stair shaft
+      lip(0,35.7, 5.6,0.6); lip(0,41.3, 5.6,0.6); lip(-2.8,38.5, 0.6,5); lip(2.8,38.5, 0.6,5);
+      lip(0,-35.7, 5.6,0.6); lip(0,-41.3, 5.6,0.6); lip(-2.8,-38.5, 0.6,5); lip(2.8,-38.5, 0.6,5);
+      [[-15,-15],[15,15],[-15,15],[15,-15],[-32,-32],[32,32],[-32,32],[32,-32]].forEach(([px,pz],i) => {
+        addBox(px, -8, pz, 2, 7, 2, dk2, true);                        // pit pillars
         addGlow(px+1.05, -8, pz, 0.12, 7, 0.6, i%2 ? og : cy);
       });
-      addGlow(0, -7.96, 0, 18, 0.1, 0.5, cy); addGlow(0, -7.96, 0, 0.5, 0.1, 18, cy);
+      addGlow(0, -7.96, 0, 30, 0.1, 0.5, cy); addGlow(0, -7.96, 0, 0.5, 0.1, 30, cy);
       addBox(0,-8,-8, 3,1.4,3, dk, true); addBox(0,-8,8, 3,1.4,3, dk, true);
+      addBox(24,-8,8, 3,1.4,3, dk, true); addBox(-24,-8,-8, 3,1.4,3, dk, true);
+      // glowing gates mark every way down into the pit
+      const gate = (x, z, alongX, c) => {
+        const ox = alongX ? 0 : 3.4, oz = alongX ? 3.4 : 0;
+        addGlow(x-ox, 0, z-oz, 0.35, 3.4, 0.35, c); addGlow(x+ox, 0, z+oz, 0.35, 3.4, 0.35, c);
+        addGlow(x, 3.4, z, alongX ? 0.45 : 7.5, 0.3, alongX ? 7.5 : 0.45, c);
+      };
+      gate(-46.5, 0, true, og); gate(46.5, 0, true, og);
+      gate(0, 38.5, false, cy); gate(0, -38.5, false, cy);
       // a recognizer looms over the south-west deck corner
       addBox(-56,0,-60, 3,16,3, dk, true); addBox(-44,0,-60, 3,16,3, dk, true);
       addBox(-50,14,-60, 17,3.5,4, dk, true);
       addGlow(-50, 14.2, -57.85, 16, 0.28, 0.3, og);
       addGlow(-50, 16.9, -57.85, 16, 0.28, 0.3, og);
       // neon obelisk towers; the NE one has an elevator to a sniper roof
-      [[82,82,cy],[-82,82,og],[82,-82,og]].forEach(([x,z,c]) => {
+      [[100,100,cy],[-100,100,og],[100,-100,og]].forEach(([x,z,c]) => {
         addBox(x,0,z, 9,18,9, 0x0e1830, true);
         addGlow(x-4.6,0,z-4.6, 0.25,18,0.25, c); addGlow(x+4.6,0,z-4.6, 0.25,18,0.25, c);
         addGlow(x-4.6,0,z+4.6, 0.25,18,0.25, c); addGlow(x+4.6,0,z+4.6, 0.25,18,0.25, c);
       });
-      addMover(82, 72, 3, 3, 0, 17.6, 9);
+      addMover(100, 90, 3, 3, 0, 17.6, 9);
     }
   },
-  { name: 'END OF LINE', size: 140, portal: [0, 25.3, 0],
-    base: { d: 8, rects: [[-26,26,-13,13]],
-            holes: [[-26,-9.9,-2.5,2.5],[15.5,20.5,-2.5,2.5],[-2.5,2.5,8,13]] },
-    cycles: [[-45,0,0],[45,0,3.14],[0,-40,1.57],[0,40,-1.57],[-60,8,0],[60,-8,3.14]],
+  { name: 'END OF LINE', size: 180, portal: [0, 25.3, 0],
+    base: { d: 8, rects: [[-40,40,-16,16]],
+            holes: [[-40,-23.9,-2.5,2.5],[27.5,32.5,-2.5,2.5],[-2.5,2.5,8,13],[-2.5,2.5,-13,-8]] },
+    cycles: [[-60,0,0],[60,0,3.14],[0,-40,1.57],[0,40,-1.57],[-80,8,0],[80,-8,3.14]],
     ropes: [[0, 11, 14, 7.6], [0, 11, -14, 7.6]],
     floor: 0x060811, grid: [0x6a4a9e, 0x2a1c3e], wall: 0x140f24,
-    spawns: [[-40,0,-4],[40,0,4],[-64,0,0],[64,0,0],[0,5.9,-40],[0,5.9,40],
-             [-45,5.9,-45],[45,5.9,45],[-20,0,10],[20,0,-10],[0,-8,-6]],
+    spawns: [[-50,0,-4],[50,0,4],[-84,0,0],[84,0,0],[0,5.9,-40],[0,5.9,40],
+             [-55,5.9,-55],[55,5.9,55],[-20,0,10],[20,0,-10],[0,-8,-6]],
     vehicles: [],
     pickups: [[0,25.3,0,'D'],[2.5,25.3,2.5,'S'],[0,0,-12,'H'],[0,0,12,'H'],
-              [-30,0,0,'A'],[30,0,0,'A'],[-30,0,-40,'G'],[30,0,40,'G'],
-              [20,5.9,-40,'S'],[-20,5.9,40,'S'],[0,0,-56,'H'],[0,0,56,'H'],
-              [0,-8,0,'D'],[-18,-8,-7,'H'],[18,-8,7,'A'],[0,-8,-9,'G']],
+              [-34,0,0,'A'],[34,0,0,'A'],[-30,0,-40,'G'],[30,0,40,'G'],
+              [20,5.9,-40,'S'],[-20,5.9,40,'S'],[0,0,-66,'H'],[0,0,66,'H'],
+              [-60,0,-40,'A'],[60,0,40,'A'],
+              [0,-8,0,'D'],[-28,-8,-10,'H'],[28,-8,10,'A'],[0,-8,-9,'G'],[34,-8,-8,'S']],
     build() {
       const dk = 0x120e20, dk2 = 0x1a1430, cy = 0x35e0ff, og = 0xff9b35, pu = 0xb06cff;
       // the End of Line club: tallest tower in the city, portal on its roof
@@ -710,19 +723,19 @@ const MAPS = [
       // city plates: two raised districts, north and south of the boulevard —
       // beneath each is the underground, lit by ceiling lines and pillar strips
       for (const s of [1, -1]) {
-        addBox(0, 5.2, 40*s, 130, 0.7, 44, dk2, true);            // plate (top 5.9)
-        addGlow(0, 5.95, 18.4*s, 129, 0.18, 0.3, pu);             // plate edge light
-        [[-45,40],[-15,40],[15,40],[45,40],[-30,52],[30,52]].forEach(([px, pz]) => {
+        addBox(0, 5.2, 45*s, 170, 0.7, 54, dk2, true);            // plate (top 5.9)
+        addGlow(0, 5.95, 18.4*s, 169, 0.18, 0.3, pu);             // plate edge light
+        [[-60,40],[-20,40],[20,40],[60,40],[-40,56],[0,56],[40,56]].forEach(([px, pz]) => {
           addBox(px, 0, pz*s, 1.6, 5.2, 1.6, dk, true);           // support pillars
           addGlow(px + 0.85, 0, pz*s, 0.12, 5.2, 0.5, s > 0 ? pu : cy);
         });
-        addGlow(0, 4.85, 30*s, 124, 0.15, 0.4, s > 0 ? cy : pu);  // ceiling light lines
-        addGlow(0, 4.85, 50*s, 124, 0.15, 0.4, s > 0 ? og : og);
+        addGlow(0, 4.85, 30*s, 164, 0.15, 0.4, s > 0 ? cy : pu);  // ceiling light lines
+        addGlow(0, 4.85, 55*s, 164, 0.15, 0.4, s > 0 ? og : og);
         addStairs(22, 16.5*s, 1, 0, 11, 3, dk);                   // boulevard stairs up
         addStairs(-22, 16.5*s, -1, 0, 11, 3, dk);
-        addBox(40, 5.9, 32*s, 3, 1.6, 3, dk, true);               // plate-top cover
-        addBox(-40, 5.9, 32*s, 3, 1.6, 3, dk, true);
-        addBox(0, 5.9, 48*s, 3, 1.6, 3, dk, true);
+        addBox(50, 5.9, 34*s, 3, 1.6, 3, dk, true);               // plate-top cover
+        addBox(-50, 5.9, 34*s, 3, 1.6, 3, dk, true);
+        addBox(0, 5.9, 60*s, 3, 1.6, 3, dk, true);
       }
       // downtown: neon-edged towers (the z±24+ ones pierce the plates)
       const T = (x, z, w, h, ec) => {
@@ -733,7 +746,7 @@ const MAPS = [
       };
       T(-24,24,10,8,cy);  T(24,-24,10,10,og); T(24,24,8,14,pu); T(-24,-24,8,12,og);
       T(-38,8,7,16,cy);   T(38,-8,7,18,pu);   T(8,-38,7,9,og);  T(-8,38,7,11,cy);
-      T(-52,-30,9,15,cy); T(52,30,9,13,og);   T(52,-44,8,17,pu); T(-52,44,8,15,og);
+      T(-68,-40,9,15,cy); T(68,40,9,13,og);   T(68,-56,8,17,pu); T(-68,56,8,15,og);
       // rooftop pad run: from the south plate up to the tall purple tower
       addBox(-30,5.9,24, 2.5,1.1,2.5, dk, true);                  // boost crate on the plate
       addBox(-14,7.0,24, 2.4,0.5,2.4, dk, true); addBox(-6,8.2,24, 2.4,0.5,2.4, dk, true);
@@ -744,21 +757,30 @@ const MAPS = [
       addBox(12,0,-12, 2.5,1.3,2.5, dk, true); addBox(-12,0,12, 2.5,1.3,2.5, dk, true);
       // the club's sub-level: a neon dance floor right under the tower.
       // stairs from the west, an elevator east, a drop-in hatch north
-      addStairsDown(-26.5, 0, 1, 0, 16, 5, dk);
-      addMover(18, 0, 3, 3, -8.2, 0.25, 8, 4);
-      addGlow(0, -1.45, 6, 40, 0.12, 0.4, pu);    // sub-level ceiling light lines
-      addGlow(0, -1.45, -6, 40, 0.12, 0.4, cy);
-      const lip = (x,z,w,d) => { addBox(x,0,z, w,0.6,d, dk, true); addGlow(x,0.62,z, Math.max(0.4,w-0.4),0.12,Math.max(0.4,d-0.4), pu); };
-      lip(-18,-2.8, 16.2,0.6); lip(-18,2.8, 16.2,0.6);    // stair shaft
-      lip(18,-2.8, 5.6,0.6); lip(18,2.8, 5.6,0.6); lip(15.2,0, 0.6,5); lip(20.8,0, 0.6,5);
+      addStairsDown(-40.5, 0, 1, 0, 16, 5, dk);
+      addMover(30, 0, 3, 3, -8.2, 0.25, 8, 4);
+      addGlow(0, -1.45, 6, 64, 0.12, 0.4, pu);    // sub-level ceiling light lines
+      addGlow(0, -1.45, -6, 64, 0.12, 0.4, cy);
+      const lip = (x,z,w,d) => { addBox(x,0,z, w,0.52,d, dk, true); addGlow(x,0.54,z, Math.max(0.4,w-0.4),0.12,Math.max(0.4,d-0.4), pu); };
+      lip(-32,-2.8, 16.2,0.6); lip(-32,2.8, 16.2,0.6);    // stair shaft
+      lip(30,-2.8, 5.6,0.6); lip(30,2.8, 5.6,0.6); lip(27.2,0, 0.6,5); lip(32.8,0, 0.6,5);
       lip(0,7.7, 5.6,0.6); lip(0,13.3, 5.6,0.6); lip(-2.8,10.5, 0.6,5); lip(2.8,10.5, 0.6,5);
-      addGlow(0, -7.97, 0, 14, 0.06, 14, pu);             // the dance floor glows
-      addGlow(0, -7.9, 0, 15.5, 0.08, 0.5, cy); addGlow(0, -7.9, 0, 0.5, 0.08, 15.5, cy);
-      [[-14,-7],[14,7],[-14,7],[14,-7]].forEach(([px,pz],i) => {   // club pillars
-        addBox(px, -8, pz, 2, 7, 2, dk, true);
+      lip(0,-7.7, 5.6,0.6); lip(0,-13.3, 5.6,0.6); lip(-2.8,-10.5, 0.6,5); lip(2.8,-10.5, 0.6,5);
+      addGlow(0, -7.97, 0, 20, 0.06, 20, pu);             // the dance floor glows
+      addGlow(0, -7.9, 0, 24, 0.08, 0.5, cy); addGlow(0, -7.9, 0, 0.5, 0.08, 24, cy);
+      [[-16,-8],[16,8],[-16,8],[16,-8],[-28,8],[28,-8],[-28,-8],[28,8]].forEach(([px,pz],i) => {
+        addBox(px, -8, pz, 2, 7, 2, dk, true);                       // club pillars
         addGlow(px+1.05, -8, pz, 0.12, 7, 0.6, i%2 ? og : pu);
       });
-      addBox(22,-8,7, 3,1.4,3, dk, true); addBox(-18,-8,8, 3,1.4,3, dk, true);  // bar crates
+      addBox(34,-8,8, 3,1.4,3, dk, true); addBox(-18,-8,8, 3,1.4,3, dk, true);  // bar crates
+      // glowing gates mark the ways down to the club
+      const gate = (x, z, alongX, c) => {
+        const ox = alongX ? 0 : 3.4, oz = alongX ? 3.4 : 0;
+        addGlow(x-ox, 0, z-oz, 0.35, 3.4, 0.35, c); addGlow(x+ox, 0, z+oz, 0.35, 3.4, 0.35, c);
+        addGlow(x, 3.4, z, alongX ? 0.45 : 7.5, 0.3, alongX ? 7.5 : 0.45, c);
+      };
+      gate(-41.5, 0, true, pu); gate(30, 0, false, pu);
+      gate(0, 10.5, false, cy); gate(0, -10.5, false, cy);
     }
   },
 ];
