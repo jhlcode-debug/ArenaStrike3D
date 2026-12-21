@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>Arena Strike 3D — Multiplayer Shooter</title>
 <style>
   * { margin:0; padding:0; box-sizing:border-box; }
@@ -81,6 +81,30 @@
   .wslot.act { color:#fff; border-color:#5aa2e0; background:#16243ad0; }
   .voiceRow { margin-top:16px; display:flex; gap:9px; align-items:center; font-size:13px; color:#9fb4d4; cursor:pointer; }
   .voiceRow input { width:16px; height:16px; accent-color:#2f80ed; cursor:pointer; }
+  .mapBtn { padding:8px 0; font-size:13px; background:#1c2636; border:1px solid #31425e; color:#8699b5; }
+  .mapBtn.sel { background:#22406b; border-color:#5aa2e0; color:#fff; }
+  #nadeTag { font-size:14px; color:#9fb4d4; text-align:right; margin-bottom:2px; text-shadow:0 1px 4px #000; }
+  #c { touch-action:none; }
+  /* touch controls */
+  #touchUI { position:fixed; inset:0; display:none; pointer-events:none; z-index:25; }
+  #joyBase { position:fixed; width:110px; height:110px; border:2px solid #ffffff3a; border-radius:50%; background:#ffffff12; display:none; }
+  #joyKnob { position:absolute; left:33px; top:33px; width:44px; height:44px; border-radius:50%; background:#ffffff4d; }
+  .tbtn { position:fixed; pointer-events:auto; display:flex; align-items:center; justify-content:center;
+          border-radius:50%; background:#ffffff1c; border:2px solid #ffffff3a; color:#fff; font-weight:700;
+          user-select:none; -webkit-user-select:none; touch-action:none; }
+  #btnFire { right:26px; bottom:96px; width:92px; height:92px; font-size:15px; }
+  #btnJump { right:132px; bottom:56px; width:60px; height:60px; font-size:11px; }
+  #btnNade { right:36px; bottom:206px; width:54px; height:54px; font-size:20px; }
+  #btnRel  { right:140px; bottom:146px; width:50px; height:50px; font-size:13px; }
+  #btnWpn  { right:214px; bottom:66px; width:72px; height:46px; border-radius:12px; font-size:10.5px; }
+  #btnView { right:40px; bottom:276px; width:46px; height:46px; font-size:16px; }
+  @media (pointer: coarse) {
+    #wpnBar { display:none; }           /* weapon button shows the current gun instead */
+    #micTag { left:12px; bottom:auto; top:60px; }
+    #bottomBar { padding:0 14px; }
+    #hpWrap { width:150px; }
+    #ammo { font-size:24px; }
+  }
 </style>
 </head>
 <body>
@@ -94,6 +118,11 @@
     <input type="text" id="nameInput" maxlength="12" placeholder="Player" autocomplete="off">
     <label>COLOUR</label>
     <div class="colors" id="colors"></div>
+    <label>MAP (WHEN HOSTING)</label>
+    <div class="btnrow" style="margin-top:0">
+      <button class="mapBtn sel" data-m="0">ARENA</button>
+      <button class="mapBtn" data-m="1">COMPOUND</button>
+    </div>
     <label class="voiceRow"><input type="checkbox" id="voiceChk" checked> Voice chat (uses your microphone, press M in-game to mute)</label>
     <div class="btnrow">
       <button id="btnHost">HOST GAME</button>
@@ -106,7 +135,7 @@
     <div id="menuMsg"></div>
     <div class="help">
       <span class="key">WASD</span> move &nbsp;<span class="key">Mouse</span> aim/shoot &nbsp;<span class="key">1-4</span> weapons &nbsp;<span class="key">Space</span> jump &nbsp;<span class="key">Shift</span> sprint<br>
-      <span class="key">R</span> reload &nbsp;<span class="key">V</span> 1st/3rd person &nbsp;<span class="key">M</span> mute mic &nbsp;<span class="key">Tab</span> scoreboard &nbsp;<span class="key">B</span> add bot (host)
+      <span class="key">G</span> grenade &nbsp;<span class="key">R</span> reload &nbsp;<span class="key">V</span> 1st/3rd person &nbsp;<span class="key">M</span> mute mic &nbsp;<span class="key">Tab</span> scores &nbsp;<span class="key">B</span> add bot (host)
     </div>
   </div>
 </div>
@@ -122,11 +151,21 @@
   <div id="wpnBar"></div>
   <div id="bottomBar">
     <div id="hpWrap"><div id="hpTxt">HP 100</div><div id="hpBar"><div id="hpFill"></div></div></div>
-    <div id="ammo">30 <small>/ 90</small></div>
+    <div style="text-align:right"><div id="nadeTag">💣 3</div><div id="ammo">30 <small>/ 90</small></div></div>
   </div>
   <div id="board"><h3>SCOREBOARD</h3><table><thead><tr><th>PLAYER</th><th>KILLS</th><th>DEATHS</th></tr></thead><tbody id="boardBody"></tbody></table></div>
   <div id="deadScreen"><h2>YOU DIED</h2><p id="deadTxt"></p></div>
   <div id="lockHint">Click to capture mouse &amp; play</div>
+</div>
+
+<div id="touchUI">
+  <div id="joyBase"><div id="joyKnob"></div></div>
+  <div class="tbtn" id="btnFire">FIRE</div>
+  <div class="tbtn" id="btnJump">JUMP</div>
+  <div class="tbtn" id="btnNade">💣</div>
+  <div class="tbtn" id="btnRel">R</div>
+  <div class="tbtn" id="btnWpn">RIFLE</div>
+  <div class="tbtn" id="btnView">👁</div>
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js"></script>

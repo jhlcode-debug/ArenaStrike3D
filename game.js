@@ -13,7 +13,7 @@ const PLAYER_R     = 0.4;         // body radius
 const PLAYER_H     = 1.8;
 const WALK         = 7.0;
 const SPRINT       = 10.2;
-const JUMP_V       = 8.6;
+const JUMP_V       = 9.2;
 const GRAVITY      = -24;
 const MAX_HIT_DMG  = 150;         // host-side sanity clamp per hit message
 /* weapons: dmg body / head, fire interval, mag, reserve, reload, spread, auto?, pellets, range */
@@ -78,7 +78,8 @@ function initScene() {
   sun.position.set(30, 60, 20);
   scene.add(sun);
 
-  buildMap();
+  buildBase();
+  loadMap(0);
   addEventListener('resize', () => {
     camera.aspect = innerWidth/innerHeight;
     camera.updateProjectionMatrix();
@@ -86,56 +87,151 @@ function initScene() {
   });
 }
 
-function addBox(x,y,z, w,h,d, color, collide=true) {
+let mapMeshes = [], baseColliders = 0, mapIdx = -1, selectedMap = 0;
+
+function addBox(x,y,z, w,h,d, color, isMap=false) {
   const m = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), new THREE.MeshLambertMaterial({color}));
   m.position.set(x, y + h/2, z);
   scene.add(m); obstacles.push(m); shootables.push(m);
-  if (collide) colliders.push({
+  colliders.push({
     min: new THREE.Vector3(x-w/2, y, z-d/2),
     max: new THREE.Vector3(x+w/2, y+h, z+d/2)
   });
+  if (isMap) mapMeshes.push(m);
   return m;
 }
 
-function buildMap() {
-  // floor (grid look via two tones)
+function buildBase() {
+  // floor + grid + perimeter walls (shared by every map)
   const floor = new THREE.Mesh(
     new THREE.PlaneGeometry(ARENA+10, ARENA+10),
     new THREE.MeshLambertMaterial({color:0x1c2535}));
   floor.rotation.x = -Math.PI/2; scene.add(floor); shootables.push(floor); obstacles.push(floor);
   const grid = new THREE.GridHelper(ARENA, 35, 0x2c3b55, 0x25324a);
   grid.position.y = 0.01; scene.add(grid);
-
-  // perimeter walls
   const W = ARENA/2, wallC = 0x2a3850;
   addBox(0,0,-W-1, ARENA+2,5,2, wallC);
   addBox(0,0, W+1, ARENA+2,5,2, wallC);
   addBox(-W-1,0,0, 2,5,ARENA+2, wallC);
   addBox( W+1,0,0, 2,5,ARENA+2, wallC);
+  baseColliders = colliders.length;
+}
 
-  // centre structure
-  addBox(0,0,0, 6,2.2,6, 0x3b4c6b);
-  addBox(0,2.2,0, 3,1.6,3, 0x46597d);
+/* pickups: [x, y(base), z, type]  — H health, A ammo, G grenades */
+const MAPS = [
+  { name: 'ARENA',
+    pickups: [[0,0,-8,'H'],[0,0,8,'H'],[-28,1.1,-28,'A'],[28,1.1,28,'A'],[-28,1.1,28,'G'],[28,1.1,-28,'G']],
+    build() {
+      addBox(0,0,0, 6,2.2,6, 0x3b4c6b, true);
+      addBox(0,2.2,0, 3,1.6,3, 0x46597d, true);
+      const crate = 0x6b5436, crate2 = 0x7d6440;
+      addBox(-10,0,-10, 3,2.4,3, crate, true);  addBox(10,0,10, 3,2.4,3, crate, true);
+      addBox(-10,0, 10, 3,2.4,3, crate2, true); addBox(10,0,-10, 3,2.4,3, crate2, true);
+      addBox(-18,0, 0, 2.2,1.6,5, crate, true); addBox(18,0,0, 2.2,1.6,5, crate, true);
+      addBox(0,0,-18, 5,1.6,2.2, crate2, true); addBox(0,0,18, 5,1.6,2.2, crate2, true);
+      addBox(-25,0,-12, 2.4,3.2,2.4, 0x50607f, true); addBox(25,0,12, 2.4,3.2,2.4, 0x50607f, true);
+      addBox(-25,0, 12, 2.4,2,2.4, crate, true);      addBox(25,0,-12, 2.4,2,2.4, crate, true);
+      addBox(-6,0,-24, 4,2,2, crate2, true); addBox(6,0,24, 4,2,2, crate2, true);
+      addBox(-14,0,-20, 2,1.2,2, crate, true); addBox(14,0,20, 2,1.2,2, crate, true);
+      addBox(-14,0, 20, 2,1.2,2, crate, true); addBox(14,0,-20, 2,1.2,2, crate, true);
+      addBox(-28,0,-28, 8,1.1,8, 0x33415d, true); addBox(28,0,28, 8,1.1,8, 0x33415d, true);
+      addBox(-28,0, 28, 8,1.1,8, 0x33415d, true); addBox(28,0,-28, 8,1.1,8, 0x33415d, true);
+      [[-20,-26],[20,26],[-26,20],[26,-20]].forEach(([x,z]) =>
+        addBox(x,0,z, 1.4,4.5,1.4, 0x46597d, true));
+    }
+  },
+  { name: 'COMPOUND',
+    pickups: [[0,0,0,'H'],[0,0,-24,'H'],[27,2.8,-12,'A'],[-27,2.8,12,'A'],[0,1.5,-12,'G'],[0,1.5,12,'G']],
+    build() {
+      const w1 = 0x4a4258, w2 = 0x5d5370, cr = 0x6b5436;
+      // central split building with a 2 m corridor + bridge above it
+      addBox(-6.5,0,0, 11,4,3.2, w1, true); addBox(6.5,0,0, 11,4,3.2, w1, true);
+      addBox(0,3,0, 4,1,3.2, w2, true);
+      // L-shaped covers in each quadrant
+      addBox(-14,0,-11, 7,2.4,1.4, w2, true); addBox(-17,0,-15, 1.4,2.4,7, w2, true);
+      addBox( 14,0, 11, 7,2.4,1.4, w2, true); addBox( 17,0, 15, 1.4,2.4,7, w2, true);
+      addBox(-14,0, 11, 7,2.4,1.4, cr, true); addBox(-17,0, 15, 1.4,2.4,7, cr, true);
+      addBox( 14,0,-11, 7,2.4,1.4, cr, true); addBox( 17,0,-15, 1.4,2.4,7, cr, true);
+      // side bunkers, climbable via crates
+      addBox( 27,0,-12, 3,2.8,10, w1, true); addBox(-27,0, 12, 3,2.8,10, w1, true);
+      addBox( 24,0,-6, 2,1.4,2, cr, true);   addBox(-24,0, 6, 2,1.4,2, cr, true);
+      // mid cover blocks
+      addBox(-8,0,-18, 3,2,3, cr, true); addBox(8,0,18, 3,2,3, cr, true);
+      addBox(-8,0, 18, 2,1.2,2, cr, true); addBox(8,0,-18, 2,1.2,2, cr, true);
+      addBox(0,0,-12, 4,1.5,2, w2, true); addBox(0,0,12, 4,1.5,2, w2, true);
+      // corner pillars
+      addBox(-24,0,-24, 1.6,5,1.6, w2, true); addBox(24,0,24, 1.6,5,1.6, w2, true);
+      addBox(-24,0, 24, 1.6,5,1.6, w2, true); addBox(24,0,-24, 1.6,5,1.6, w2, true);
+    }
+  },
+];
 
-  // crates & cover (mirrored-ish layout)
-  const crate = 0x6b5436, crate2 = 0x7d6440;
-  addBox(-10,0,-10, 3,2.4,3, crate);  addBox(10,0,10, 3,2.4,3, crate);
-  addBox(-10,0, 10, 3,2.4,3, crate2); addBox(10,0,-10, 3,2.4,3, crate2);
-  addBox(-18,0, 0, 2.2,1.6,5, crate); addBox(18,0,0, 2.2,1.6,5, crate);
-  addBox(0,0,-18, 5,1.6,2.2, crate2); addBox(0,0,18, 5,1.6,2.2, crate2);
-  addBox(-25,0,-12, 2.4,3.2,2.4, 0x50607f); addBox(25,0,12, 2.4,3.2,2.4, 0x50607f);
-  addBox(-25,0, 12, 2.4,2,2.4, crate);      addBox(25,0,-12, 2.4,2,2.4, crate);
-  addBox(-6,0,-24, 4,2,2, crate2); addBox(6,0,24, 4,2,2, crate2);
-  addBox(-14,0,-20, 2,1.2,2, crate); addBox(14,0,20, 2,1.2,2, crate);
-  addBox(-14,0, 20, 2,1.2,2, crate); addBox(14,0,-20, 2,1.2,2, crate);
+function loadMap(i) {
+  for (const m of mapMeshes) {
+    scene.remove(m);
+    const si = shootables.indexOf(m); if (si >= 0) shootables.splice(si, 1);
+    const oi = obstacles.indexOf(m);  if (oi >= 0) obstacles.splice(oi, 1);
+    m.geometry.dispose(); m.material.dispose();
+  }
+  mapMeshes = [];
+  colliders.length = baseColliders;
+  mapIdx = i;
+  MAPS[i].build();
+  buildPickups();
+}
 
-  // low platforms in corners
-  addBox(-28,0,-28, 8,1.1,8, 0x33415d); addBox(28,0,28, 8,1.1,8, 0x33415d);
-  addBox(-28,0, 28, 8,1.1,8, 0x33415d); addBox(28,0,-28, 8,1.1,8, 0x33415d);
+/* ---------------- pickups ---------------- */
+const PICKUP_TYPES = {
+  H: { color: 0xe74c3c, label: '+50 HP' },
+  A: { color: 0x3498db, label: 'AMMO REFILLED' },
+  G: { color: 0xf1c40f, label: '+2 GRENADES' },
+};
+const PICKUP_RESPAWN_MS = 15000;
+let pickupMeshes = [], pickupState = [], pendingTake = {};
 
-  // pillars
-  [[-20,-26],[20,26],[-26,20],[26,-20]].forEach(([x,z]) =>
-    addBox(x,0,z, 1.4,4.5,1.4, 0x46597d));
+function buildPickups() {
+  for (const m of pickupMeshes) scene.remove(m);
+  pickupMeshes = []; pickupState = []; pendingTake = {};
+  MAPS[mapIdx].pickups.forEach(pk => {
+    const t = PICKUP_TYPES[pk[3]];
+    const g = new THREE.Group();
+    const core = new THREE.Mesh(
+      new THREE.BoxGeometry(0.5, 0.5, 0.5),
+      new THREE.MeshLambertMaterial({ color: t.color, emissive: t.color, emissiveIntensity: 0.45 }));
+    core.rotation.z = Math.PI / 4; core.rotation.x = Math.PI / 4;
+    g.add(core);
+    g.position.set(pk[0], pk[1] + 0.8, pk[2]);
+    scene.add(g); pickupMeshes.push(g);
+    pickupState.push({ active: true, respawnAt: 0 });
+  });
+}
+function updatePickups(dt, now) {
+  for (let i = 0; i < pickupMeshes.length; i++) {
+    const m = pickupMeshes[i];
+    m.visible = pickupState[i].active;
+    if (m.visible) { m.rotation.y += dt * 2.2; m.children[0].position.y = Math.sin(now * 0.0028 + i * 2) * 0.12; }
+  }
+}
+function checkPickups(now) {
+  if (me.dead) return;
+  for (let i = 0; i < pickupState.length; i++) {
+    const st = pickupState[i];
+    if (!st.active || (pendingTake[i] && now - pendingTake[i] < 1500)) continue;
+    const pm = pickupMeshes[i].position;
+    const dx = pm.x - me.pos.x, dz = pm.z - me.pos.z, dy = pm.y - (me.pos.y + 0.9);
+    if (dx*dx + dz*dz < 1.4 && Math.abs(dy) < 1.6) { pendingTake[i] = now; sendToHost({ t:'take', idx: i }); }
+  }
+}
+function onPick(idx, by) {
+  const st = pickupState[idx]; if (!st) return;
+  st.active = false; pendingTake[idx] = 0;
+  if (by === myId) {
+    const type = MAPS[mapIdx].pickups[idx][3];
+    if (type === 'A') { me.mags.forEach((m, i) => m.r = WEAPONS[i].reserve); updateAmmoHUD(); }
+    if (type === 'G') { me.nades = Math.min(6, me.nades + 2); updateNadeHUD(); }
+    blip(900, .12, 'sine', .08, 500);
+    centerMsg(PICKUP_TYPES[type].label, 1400);
+  }
 }
 
 /* ---------------- avatars ---------------- */
@@ -213,6 +309,7 @@ const me = {
   vel: new THREE.Vector3(),
   yaw: 0, pitch: 0, onGround: true,
   hp: 100, dead: false,
+  nades: 3,
   weapon: 0,
   mags: WEAPONS.map(w => ({ a: w.mag, r: w.reserve })),
   reloading: false, reloadTimer: null,
@@ -235,6 +332,7 @@ function setupInput() {
     if (e.code === 'KeyR') startReload();
     if (e.code === 'KeyB' && isHost) addBot();
     if (e.code === 'KeyM') toggleMic();
+    if (e.code === 'KeyG') throwNade();
     if (/^Digit[1-4]$/.test(e.code)) switchWeapon(+e.code.slice(5) - 1);
   });
   addEventListener('keyup', e => {
@@ -295,6 +393,7 @@ function updateLocal(dt) {
   let fx = 0, fz = 0;
   if (keys['KeyW']) fz += 1; if (keys['KeyS']) fz -= 1;
   if (keys['KeyA']) fx -= 1; if (keys['KeyD']) fx += 1;
+  fx += joyX; fz -= joyY;  // touch joystick (screen-up = forward)
   const len = Math.hypot(fx,fz) || 1;
   const sin = Math.sin(me.yaw), cos = Math.cos(me.yaw);
   const vx = (fx*cos - fz*sin) * sp/len;
@@ -316,8 +415,9 @@ function updateLocal(dt) {
   me.pos.z = Math.max(-L, Math.min(L, me.pos.z));
 
   // shooting (semi-auto weapons need a fresh click)
-  if ((locked || fallbackLook) && ((mouseDown && WEAPONS[me.weapon].auto) || mouseClicked)) tryShoot();
+  if ((locked || fallbackLook || IS_TOUCH) && ((mouseDown && WEAPONS[me.weapon].auto) || mouseClicked)) tryShoot();
   mouseClicked = false;
+  checkPickups(performance.now());
 }
 
 function enableFallbackLook() {
@@ -342,6 +442,11 @@ function updateCamera() {
     if (hits.length && hits[0].distance < dist) dist = Math.max(0.5, hits[0].distance-0.3);
     camera.position.copy(eye).addScaledVector(_dir, -dist).add(new THREE.Vector3(0,0.35,0));
   }
+  if (shake > 0.004) {
+    camera.position.x += (Math.random()-0.5) * shake;
+    camera.position.y += (Math.random()-0.5) * shake;
+    shake *= 0.88;
+  } else shake = 0;
   if (myAvatar) {
     myAvatar.group.visible = me.thirdPerson && !me.dead;
     myAvatar.group.position.copy(me.pos);
@@ -419,6 +524,93 @@ function switchWeapon(i) {
   if (myAvatar) { const gs = WEAPONS[i].gunScale; myAvatar.gun.scale.set(gs[0], gs[1], gs[2]); }
   updateAmmoHUD();
 }
+
+/* ---------------- grenades ---------------- */
+const NADE_FUSE = 2000, NADE_RADIUS = 6.5, NADE_DMG = 95;
+const nadeGeo = new THREE.SphereGeometry(0.14, 8, 6);
+const nadeMat = new THREE.MeshLambertMaterial({ color: 0x3d4a3d });
+const nades = [], booms = [];
+let shake = 0;
+
+function throwNade() {
+  if (me.dead || me.nades <= 0 || !running) return;
+  me.nades--; updateNadeHUD();
+  const o = new THREE.Vector3(me.pos.x, me.pos.y + EYE - 0.1, me.pos.z);
+  const v = viewDir().multiplyScalar(16).add(new THREE.Vector3(0, 3.5, 0));
+  spawnNade(o, v, true);
+  sendToHost({ t:'nade', o:[+o.x.toFixed(2),+o.y.toFixed(2),+o.z.toFixed(2)],
+                          v:[+v.x.toFixed(2),+v.y.toFixed(2),+v.z.toFixed(2)] });
+  blip(320, .09, 'triangle', .05, 150);
+}
+function spawnNade(o, v, mine) {
+  const mesh = new THREE.Mesh(nadeGeo, nadeMat);
+  mesh.position.copy(o); scene.add(mesh);
+  nades.push({ p: o.clone(), v: v.clone(), t: performance.now() + NADE_FUSE, mesh, mine });
+}
+function updateNades(dt, now) {
+  for (let i = nades.length - 1; i >= 0; i--) {
+    const n = nades[i];
+    n.v.y += GRAVITY * 0.65 * dt;
+    n.p.addScaledVector(n.v, dt);
+    if (n.p.y < 0.14) {
+      n.p.y = 0.14;
+      n.v.y = Math.abs(n.v.y) > 1.2 ? -n.v.y * 0.45 : 0;
+      n.v.x *= 0.78; n.v.z *= 0.78;
+    }
+    for (const c of colliders) {
+      if (n.p.x > c.min.x-0.14 && n.p.x < c.max.x+0.14 && n.p.z > c.min.z-0.14 && n.p.z < c.max.z+0.14 &&
+          n.p.y > c.min.y-0.14 && n.p.y < c.max.y+0.14) {
+        const pen = [
+          { d: n.p.x - (c.min.x-0.14), ax:'x', s:-1 }, { d: (c.max.x+0.14) - n.p.x, ax:'x', s:1 },
+          { d: n.p.y - (c.min.y-0.14), ax:'y', s:-1 }, { d: (c.max.y+0.14) - n.p.y, ax:'y', s:1 },
+          { d: n.p.z - (c.min.z-0.14), ax:'z', s:-1 }, { d: (c.max.z+0.14) - n.p.z, ax:'z', s:1 },
+        ].sort((a,b) => a.d - b.d)[0];
+        n.p[pen.ax] += pen.d * pen.s;
+        n.v[pen.ax] = -n.v[pen.ax] * 0.45;
+      }
+    }
+    n.mesh.position.copy(n.p);
+    if (now >= n.t) { explode(n); nades.splice(i, 1); }
+  }
+  for (let i = booms.length - 1; i >= 0; i--) {
+    const b = booms[i]; b.t -= dt;
+    const k = 1 - b.t / 0.4;
+    b.mesh.scale.setScalar(0.5 + k * NADE_RADIUS * 0.9);
+    b.mesh.material.opacity = Math.max(0, 0.8 * (1 - k));
+    if (b.t <= 0) { scene.remove(b.mesh); b.mesh.material.dispose(); booms.splice(i, 1); }
+  }
+}
+const _losRay = new THREE.Raycaster();
+function blastLOS(from, to) {
+  const d = to.clone().sub(from), dist = d.length() || 0.001;
+  _losRay.set(from, d.normalize()); _losRay.far = dist;
+  return _losRay.intersectObjects(obstacles, false).length === 0;
+}
+function explode(n) {
+  scene.remove(n.mesh);
+  const mesh = new THREE.Mesh(
+    new THREE.SphereGeometry(1, 10, 8),
+    new THREE.MeshBasicMaterial({ color: 0xffb36b, transparent: true, opacity: 0.8 }));
+  mesh.position.copy(n.p); scene.add(mesh);
+  booms.push({ mesh, t: 0.4 });
+  blip(70, .5, 'sawtooth', .22, -40); blip(200, .25, 'square', .1, -150);
+  const dCam = camera.position.distanceTo(n.p);
+  if (dCam < 14) shake = Math.max(shake, 0.5 * (1 - dCam / 14));
+  if (!n.mine) return;
+  // thrower computes blast damage (same trust model as bullets)
+  const cands = [{ id: myId, p: me.pos, dead: me.dead }];
+  for (const id in players) cands.push({ id, p: players[id].cur.p, dead: players[id].dead });
+  for (const c of cands) {
+    if (c.dead) continue;
+    const chest = c.p.clone().add(new THREE.Vector3(0, 1.0, 0));
+    const d = chest.distanceTo(n.p);
+    if (d < NADE_RADIUS && blastLOS(n.p, chest)) {
+      const dmg = Math.round(NADE_DMG * (1 - d / NADE_RADIUS));
+      if (dmg > 0) sendToHost({ t:'hit', target: c.id, dmg });
+    }
+  }
+}
+function updateNadeHUD() { $('nadeTag').textContent = '💣 ' + me.nades; }
 
 let hitmarkT = null;
 function showHitmark() {
@@ -599,6 +791,26 @@ function hostHandle(fromId, m) {
       hostBroadcast({ ...m, id: fromId }, fromId);
       break;
     case 'hit': applyHit(fromId, m.target, m.dmg); break;
+    case 'nade':
+      if (fromId !== myId) spawnNade(new THREE.Vector3(...m.o), new THREE.Vector3(...m.v), false);
+      hostBroadcast({ ...m, id: fromId }, fromId);
+      break;
+    case 'take': {
+      const st = pickupState[m.idx]; if (!st || !st.active) return;
+      st.respawnAt = performance.now() + PICKUP_RESPAWN_MS;
+      const type = MAPS[mapIdx].pickups[m.idx][3];
+      if (type === 'H') {
+        const rec = fromId === myId ? me : players[fromId];
+        if (rec && !rec.dead) {
+          rec.hp = Math.min(100, rec.hp + 50);
+          hostBroadcast({ t:'hp', id: fromId, hp: rec.hp, by: 0 });
+          if (fromId === myId) updateHpHUD();
+        }
+      }
+      hostBroadcast({ t:'pick', idx: m.idx, by: fromId });
+      onPick(m.idx, fromId);
+      break;
+    }
     case 'vnone':
       hostBroadcast({ t:'vnone', id: fromId }, fromId);
       if (fromId !== myId) voiceCall(fromId);
@@ -648,7 +860,7 @@ function tryHostWithCode(attempt) {
   if (attempt > 3) { menuFail('Could not reserve a room. Check your internet and retry.'); return; }
   roomCode = genCode();
   peer = new Peer(ROOM_PREFIX + roomCode, { debug: 1 });
-  peer.on('open', id => { myId = id; enterGame(); });
+  peer.on('open', id => { myId = id; loadMap(selectedMap); enterGame(); });
   peer.on('error', err => {
     if (err.type === 'unavailable-id') { peer.destroy(); tryHostWithCode(attempt+1); }
     else if (!running) menuFail('Network error: ' + err.type);
@@ -667,7 +879,8 @@ function tryHostWithCode(attempt) {
           for (const id in players) if (id !== conn.peer)
             snapshot[id] = { name: players[id].name, color: players[id].color,
                              p: [players[id].cur.p.x, players[id].cur.p.y, players[id].cur.p.z] };
-          conn.send({ t:'welcome', you: conn.peer, spawn, players: snapshot });
+          conn.send({ t:'welcome', you: conn.peer, spawn, players: snapshot,
+                      map: mapIdx, pk: pickupState.map(s => s.active ? 1 : 0) });
           hostBroadcast({ t:'padd', id: conn.peer, name: players[conn.peer].name, color: m.color, p: spawn }, conn.peer);
           broadcastScores(); centerMsg(players[conn.peer].name + ' joined');
         } else hostHandle(conn.peer, m);
@@ -695,6 +908,8 @@ function clientStart(code) {
       if (m.t === 'welcome' && !joined) {
         joined = true; clearTimeout(failT);
         myId = m.you; roomCode = code;
+        loadMap(m.map || 0);
+        if (m.pk) m.pk.forEach((a, i) => { if (pickupState[i]) pickupState[i].active = !!a; });
         me.pos.set(...m.spawn);
         for (const id in m.players) addPlayer(id, m.players[id].name, m.players[id].color, m.players[id].p);
         enterGame();
@@ -724,8 +939,11 @@ function clientHandle(m) {
     case 'prem': if (players[m.id]) { centerMsg(players[m.id].name + ' left'); voiceDrop(m.id); removePlayer(m.id); } break;
     case 'vnone': voiceCall(m.id); break;
     case 'shoot': drawRemoteShot(m); break;
+    case 'nade': spawnNade(new THREE.Vector3(...m.o), new THREE.Vector3(...m.v), false); break;
+    case 'pick': onPick(m.idx, m.by); break;
+    case 'pup': if (pickupState[m.idx]) pickupState[m.idx].active = true; break;
     case 'hp':
-      if (m.id === myId) { me.hp = m.hp; flashDamage(); updateHpHUD(); }
+      if (m.id === myId) { const old = me.hp; me.hp = m.hp; if (m.hp < old) flashDamage(); updateHpHUD(); }
       else if (players[m.id]) players[m.id].hp = m.hp;
       break;
     case 'die': onDie(m.id, m.by); break;
@@ -763,7 +981,9 @@ function onSpawn(id, p) {
     me.dead = false; me.hp = 100;
     cancelReload();
     me.mags = WEAPONS.map(w => ({ a: w.mag, r: w.reserve }));
+    me.nades = 3; updateNadeHUD();
     me.pos.set(p[0], p[1], p[2]); me.vel.set(0,0,0);
+    me.yaw = Math.atan2(me.pos.x, me.pos.z); me.pitch = 0; // face arena centre
     updateHpHUD(); updateAmmoHUD();
     $('deadScreen').style.display = 'none'; sfxSpawn();
   } else if (players[id]) {
@@ -874,6 +1094,11 @@ function updateBots(dt, now) {
 setInterval(() => {
   if (!running || !myId) return;
   if (isHost) {
+    const now = performance.now();
+    for (let i = 0; i < pickupState.length; i++) {
+      const st = pickupState[i];
+      if (!st.active && now > st.respawnAt) { st.active = true; hostBroadcast({ t:'pup', idx: i }); }
+    }
     const s = { [myId]: [+me.pos.x.toFixed(2), +me.pos.y.toFixed(2), +me.pos.z.toFixed(2), +me.yaw.toFixed(3), me.weapon] };
     for (const id in players)
       s[id] = [+players[id].cur.p.x.toFixed(2), +players[id].cur.p.y.toFixed(2), +players[id].cur.p.z.toFixed(2), +players[id].tgt.ry.toFixed(3), players[id].w];
@@ -901,7 +1126,9 @@ function enterGame() {
   myAvatar.group.traverse(o => { if (o.userData) o.userData.pid = myId; });
   myAvatar.group.visible = false;
   myAvatar.sprite.visible = false; // don't show own name tag
-  updateHpHUD(); updateAmmoHUD(); refreshBoard();
+  me.yaw = Math.atan2(me.pos.x, me.pos.z); // face arena centre
+  updateHpHUD(); updateAmmoHUD(); updateNadeHUD(); refreshBoard();
+  if (IS_TOUCH) { $('touchUI').style.display = 'block'; $('lockHint').style.display = 'none'; }
   centerMsg(isHost ? 'Room ' + roomCode + ' created — share the code!' : 'Joined room ' + roomCode, 3500);
   try { audio().resume(); } catch(e){}
   initVoice();
@@ -918,6 +1145,13 @@ function setupMenu() {
       d.classList.add('sel'); myColor = c;
     };
     $('colors').appendChild(d);
+  });
+  // map choice (used when hosting)
+  document.querySelectorAll('.mapBtn').forEach(b => {
+    b.onclick = () => {
+      document.querySelectorAll('.mapBtn').forEach(x => x.classList.remove('sel'));
+      b.classList.add('sel'); selectedMap = +b.dataset.m;
+    };
   });
   const savedName = localStorage.getItem('as3d_name');
   if (savedName) $('nameInput').value = savedName;
@@ -945,6 +1179,69 @@ function setupMenu() {
   $('codeInput').addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
 }
 
+/* ---------------- touch controls (phones / tablets) ---------------- */
+const IS_TOUCH = matchMedia('(pointer: coarse)').matches;
+let joyX = 0, joyY = 0, joyId = null, joyOrigin = null, lookId = null, lookLast = null;
+
+function setupTouch() {
+  if (!IS_TOUCH) return;
+  const cv = $('c'), base = $('joyBase'), knob = $('joyKnob');
+  const moveKnob = t => {
+    let dx = t.clientX - joyOrigin.x, dy = t.clientY - joyOrigin.y;
+    const len = Math.hypot(dx, dy), max = 46;
+    if (len > max) { dx *= max/len; dy *= max/len; }
+    knob.style.transform = `translate(${dx}px,${dy}px)`;
+    joyX = dx / max; joyY = dy / max;
+  };
+  cv.addEventListener('touchstart', e => {
+    if (!running) return;
+    e.preventDefault();
+    for (const t of e.changedTouches) {
+      if (t.clientX < innerWidth * 0.45 && joyId === null) {
+        joyId = t.identifier; joyOrigin = { x: t.clientX, y: t.clientY };
+        base.style.left = (t.clientX - 55) + 'px'; base.style.top = (t.clientY - 55) + 'px';
+        base.style.display = 'block'; moveKnob(t);
+      } else if (lookId === null) {
+        lookId = t.identifier; lookLast = { x: t.clientX, y: t.clientY };
+      }
+    }
+  }, { passive: false });
+  cv.addEventListener('touchmove', e => {
+    if (!running) return;
+    e.preventDefault();
+    for (const t of e.changedTouches) {
+      if (t.identifier === joyId) moveKnob(t);
+      else if (t.identifier === lookId && lookLast && !me.dead) {
+        me.yaw   -= (t.clientX - lookLast.x) * 0.0045;
+        me.pitch -= (t.clientY - lookLast.y) * 0.0045;
+        me.pitch = Math.max(-1.45, Math.min(1.45, me.pitch));
+        lookLast = { x: t.clientX, y: t.clientY };
+      }
+    }
+  }, { passive: false });
+  const endT = e => {
+    for (const t of e.changedTouches) {
+      if (t.identifier === joyId) {
+        joyId = null; joyX = joyY = 0;
+        knob.style.transform = 'translate(0px,0px)'; base.style.display = 'none';
+      }
+      if (t.identifier === lookId) { lookId = null; lookLast = null; }
+    }
+  };
+  cv.addEventListener('touchend', endT); cv.addEventListener('touchcancel', endT);
+  const bind = (id, down, up) => {
+    const el = $(id);
+    el.addEventListener('touchstart', e => { e.preventDefault(); e.stopPropagation(); down(); }, { passive: false });
+    el.addEventListener('touchend', e => { e.preventDefault(); if (up) up(); }, { passive: false });
+  };
+  bind('btnFire', () => { mouseDown = true; mouseClicked = true; }, () => { mouseDown = false; });
+  bind('btnJump', () => { if (running && !me.dead && me.onGround) { me.vel.y = JUMP_V; me.onGround = false; } });
+  bind('btnNade', () => throwNade());
+  bind('btnRel',  () => startReload());
+  bind('btnWpn',  () => { switchWeapon((me.weapon + 1) % WEAPONS.length); $('btnWpn').textContent = WEAPONS[me.weapon].name; });
+  bind('btnView', () => me.thirdPerson = !me.thirdPerson);
+}
+
 /* ---------------- main loop ---------------- */
 let lastT = performance.now();
 function loop() {
@@ -956,6 +1253,7 @@ function loop() {
     updateLocal(dt);
     updateRemotes(dt);
     updateBots(dt, now);
+    updateNades(dt, now);
     updateCamera();
     updateTracers(dt);
   } else {
@@ -963,11 +1261,13 @@ function loop() {
     camera.position.set(Math.sin(now*0.0001)*30, 14, Math.cos(now*0.0001)*30);
     camera.lookAt(0, 1, 0);
   }
+  updatePickups(dt, now);
   renderer.render(scene, camera);
 }
 
 /* ---------------- boot ---------------- */
 initScene();
 setupInput();
+setupTouch();
 setupMenu();
 loop();

@@ -20,6 +20,7 @@ no game server needed, so it can be hosted free on GitHub Pages.
 | WASD | Move |
 | Mouse | Aim / shoot (click canvas first to capture mouse) |
 | 1–4 | Switch weapon: Rifle / Pistol / Machine gun / Shotgun |
+| G | Throw grenade (3 per life) |
 | Space | Jump |
 | Shift | Sprint |
 | R | Reload |
@@ -36,6 +37,18 @@ no game server needed, so it can be hosted free on GitHub Pages.
 | Pistol | 28 / 70 | semi-auto | 12 | accurate, click per shot |
 | Machine gun | 11 / 22 | very fast | 50 | full auto, wide spread |
 | Shotgun | 8 pellets × 9 / 16 | slow | 6 | devastating up close, short range |
+
+## Maps, pickups, grenades, mobile
+
+- **Two maps** — the host picks *Arena* or *Compound* on the menu; everyone who
+  joins gets the same map automatically.
+- **Pickups** glow and spin around the map: red = +50 HP, blue = full ammo,
+  yellow = +2 grenades. They respawn 15 s after being taken.
+- **Grenades** (G key, 3 per life) bounce off walls and explode after 2 s —
+  up to 95 damage at the centre of the blast, and yes, you can hurt yourself.
+- **Phones / tablets** get touch controls automatically: left side of the
+  screen is a movement joystick, right side drags to aim, with FIRE / JUMP /
+  grenade / reload / weapon buttons.
 
 ## Voice chat
 
