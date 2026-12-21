@@ -117,6 +117,13 @@ automatically. The bar under the room code shows the live match score.
   **club sub-level**, a glowing dance floor under the tower with stairs,
   an elevator and drop-in hatches north and south. Both hold their own
   pickups, including a Double-Damage at the centre.
+- **Bike ramps** — light cycles ride into the basements too: each map has
+  two wide neon-railed **ramps** under their own gate arches (north/south
+  on THE GRID, east/west on END OF LINE). Ride down, duel between the
+  pillars — your light wall follows you underground and only kills at its
+  own level — and ride back up the same ramps. Bikes still bounce off the
+  lip rails around stairs and hatches, but anything that drops a bike —
+  an open hatch, a deck edge — now lands it instead of stopping it.
 - Characters **walk with animated legs and arms**, and sit in vehicles.
 
 ## Radar & kill streaks

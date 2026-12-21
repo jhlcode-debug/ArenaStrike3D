@@ -6,7 +6,7 @@
 'use strict';
 
 /* ---------------- constants ---------------- */
-const GAME_VER     = 12;  // bump with index.html's game.js?v= on every release
+const GAME_VER     = 13;  // bump with index.html's game.js?v= on every release
 const ROOM_PREFIX  = 'arena-strike-x7-';
 let   mapSize      = 70;          // current map width/depth (per map)
 const EYE          = 1.62;        // eye height
@@ -154,8 +154,8 @@ function addGlow(x, y, z, w, h, d, color) {
 /* ---------------- basement layer ---------------- */
 /* maps may declare base: {d, rects, holes}. Inside a rect the floor is at
    -d instead of 0; holes are the openings cut through the ground slab. */
-let baseRects = [], baseD = 0;
-function floorYAt(x, z) {
+let baseRects = [], baseHoles = [], baseD = 0;
+function floorYAt(x, z) {   // the deepest floor here (ignores the ground slab)
   for (const r of baseRects)
     if (x > r[0] && x < r[1] && z > r[2] && z < r[3]) return -baseD;
   return 0;
@@ -165,6 +165,59 @@ function floorYAt(x, z) {
 function addStairsDown(x, z, dx, dz, n, w, color) {
   for (let i = 1; i <= n; i++)
     addBox(x + dx*i, -0.5*i, z + dz*i, dx ? 1.05 : w, 0.5, dx ? w : 1.05, color, true);
+}
+
+/* drivable ramp: a smooth neon-edged slope between two heights. Players and
+   vehicles ride its analytic surface, so the meshes carry no colliders. */
+const ramps = [];
+function addRamp(x0, z0, y0, x1, z1, y1, w, color, glowC) {
+  const alongX = Math.abs(x1 - x0) > Math.abs(z1 - z0);
+  const run = alongX ? x1 - x0 : z1 - z0;
+  const len = Math.hypot(run, y1 - y0) + 0.6;
+  const mx = (x0 + x1) / 2, my = (y0 + y1) / 2, mz = (z0 + z1) / 2;
+  const make = (wx, h, wz, mat, dy, side, solid) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(wx, h, wz), mat);
+    m.position.set(mx + (alongX ? 0 : side), my + dy, mz + (alongX ? side : 0));
+    if (alongX) m.rotation.z = Math.atan2(y1 - y0, run);
+    else        m.rotation.x = -Math.atan2(y1 - y0, run);
+    scene.add(m); mapMeshes.push(m);
+    if (solid) { obstacles.push(m); shootables.push(m); }
+  };
+  make(alongX ? len : w, 0.5, alongX ? w : len,
+       new THREE.MeshLambertMaterial({ color }), -0.27, 0, true);
+  const glow = new THREE.MeshLambertMaterial({ color: 0x0a0e14, emissive: glowC, emissiveIntensity: 1 });
+  make(alongX ? len : 0.34, 0.24, alongX ? 0.34 : len, glow, 0.1,  w/2 - 0.1, false);
+  make(alongX ? len : 0.34, 0.24, alongX ? 0.34 : len, glow, 0.1, -(w/2 - 0.1), false);
+  ramps.push({ x0, z0, y0, x1, z1, y1, w, alongX });
+}
+function rampYAt(x, z) {
+  let best = -Infinity;
+  for (const r of ramps) {
+    if (r.alongX) {
+      if (Math.abs(z - r.z0) > r.w / 2) continue;
+      const t = (x - r.x0) / (r.x1 - r.x0);
+      if (t >= 0 && t <= 1) best = Math.max(best, r.y0 + (r.y1 - r.y0) * t);
+    } else {
+      if (Math.abs(x - r.x0) > r.w / 2) continue;
+      const t = (z - r.z0) / (r.z1 - r.z0);
+      if (t >= 0 && t <= 1) best = Math.max(best, r.y0 + (r.y1 - r.y0) * t);
+    }
+  }
+  return best;
+}
+/* the surface you stand or drive on at height y: the ground slab when you are
+   at ground level and not over a hole, the basement floor when you are below
+   (or falling through a hole), or a ramp deck when you are at or above it */
+function groundYAt(x, z, y) {
+  let f = floorYAt(x, z);
+  if (f < 0 && y > -0.31) {
+    let hole = false;
+    for (const h of baseHoles)
+      if (x > h[0] && x < h[1] && z > h[2] && z < h[3]) { hole = true; break; }
+    if (!hole) f = 0;   // the slab carries you
+  }
+  const r = rampYAt(x, z);
+  return (r > f && y > r - 0.6) ? r : f;
 }
 
 /* ground slab (1 thick, top at y 0) covering [x0..x1]x[z0..z1] minus
@@ -600,7 +653,8 @@ const MAPS = [
   },
   { name: 'THE GRID', size: 240, portal: [0, 1.8, 0],
     base: { d: 8, rects: [[-45,45,-45,45]],
-            holes: [[-45,-28.9,-2.5,2.5],[28.9,45,-2.5,2.5],[-2.5,2.5,36,41],[-2.5,2.5,-41,-36]] },
+            holes: [[-45,-28.9,-2.5,2.5],[28.9,45,-2.5,2.5],[-2.5,2.5,36,41],[-2.5,2.5,-41,-36],
+                    [16,24,-45,-21],[-24,-16,21,45]] },
     cycles: [[-100,-100,0.79],[100,100,3.93],[-100,100,2.36],[100,-100,5.5],
              [-20,-110,0],[20,110,3.14],[-110,20,1.57],[110,-20,-1.57],
              [27,42,0],[-27,-42,3.14]],
@@ -683,6 +737,12 @@ const MAPS = [
       };
       gate(-46.5, 0, true, og); gate(46.5, 0, true, og);
       gate(0, 38.5, false, cy); gate(0, -38.5, false, cy);
+      // bike ramps: ride a light cycle straight down into the pit (and back out)
+      addRamp(20, -45, 0, 20, -21, -8, 8, dk2, og);
+      addRamp(-20, 45, 0, -20, 21, -8, 8, dk2, cy);
+      gate(20, -45.6, false, og); gate(-20, 45.6, false, cy);
+      lip(15.7, -33, 0.6, 24.4); lip(24.3, -33, 0.6, 24.4);   // ramp guard rails
+      lip(-15.7, 33, 0.6, 24.4); lip(-24.3, 33, 0.6, 24.4);
       // a recognizer looms over the south-west deck corner
       addBox(-56,0,-60, 3,16,3, dk, true); addBox(-44,0,-60, 3,16,3, dk, true);
       addBox(-50,14,-60, 17,3.5,4, dk, true);
@@ -699,7 +759,8 @@ const MAPS = [
   },
   { name: 'END OF LINE', size: 180, portal: [0, 25.3, 0],
     base: { d: 8, rects: [[-40,40,-16,16]],
-            holes: [[-40,-23.9,-2.5,2.5],[27.5,32.5,-2.5,2.5],[-2.5,2.5,8,13],[-2.5,2.5,-13,-8]] },
+            holes: [[-40,-23.9,-2.5,2.5],[27.5,32.5,-2.5,2.5],[-2.5,2.5,8,13],[-2.5,2.5,-13,-8],
+                    [14,38,6,14],[-38,-14,-14,-6]] },
     cycles: [[-60,0,0],[60,0,3.14],[0,-40,1.57],[0,40,-1.57],[-80,8,0],[80,-8,3.14]],
     ropes: [[0, 11, 14, 7.6], [0, 11, -14, 7.6]],
     floor: 0x060811, grid: [0x6a4a9e, 0x2a1c3e], wall: 0x140f24,
@@ -710,7 +771,7 @@ const MAPS = [
               [-34,0,0,'A'],[34,0,0,'A'],[-30,0,-40,'G'],[30,0,40,'G'],
               [20,5.9,-40,'S'],[-20,5.9,40,'S'],[0,0,-66,'H'],[0,0,66,'H'],
               [-60,0,-40,'A'],[60,0,40,'A'],
-              [0,-8,0,'D'],[-28,-8,-10,'H'],[28,-8,10,'A'],[0,-8,-9,'G'],[34,-8,-8,'S']],
+              [0,-8,0,'D'],[-20,-8,12,'H'],[20,-8,-12,'A'],[0,-8,-9,'G'],[34,-8,-8,'S']],
     build() {
       const dk = 0x120e20, dk2 = 0x1a1430, cy = 0x35e0ff, og = 0xff9b35, pu = 0xb06cff;
       // the End of Line club: tallest tower in the city, portal on its roof
@@ -768,11 +829,11 @@ const MAPS = [
       lip(0,-7.7, 5.6,0.6); lip(0,-13.3, 5.6,0.6); lip(-2.8,-10.5, 0.6,5); lip(2.8,-10.5, 0.6,5);
       addGlow(0, -7.97, 0, 20, 0.06, 20, pu);             // the dance floor glows
       addGlow(0, -7.9, 0, 24, 0.08, 0.5, cy); addGlow(0, -7.9, 0, 0.5, 0.08, 24, cy);
-      [[-16,-8],[16,8],[-16,8],[16,-8],[-28,8],[28,-8],[-28,-8],[28,8]].forEach(([px,pz],i) => {
+      [[-16,8],[16,-8],[-28,8],[28,-8],[-10,12],[10,-12],[-22,-2],[22,2]].forEach(([px,pz],i) => {
         addBox(px, -8, pz, 2, 7, 2, dk, true);                       // club pillars
         addGlow(px+1.05, -8, pz, 0.12, 7, 0.6, i%2 ? og : pu);
       });
-      addBox(34,-8,8, 3,1.4,3, dk, true); addBox(-18,-8,8, 3,1.4,3, dk, true);  // bar crates
+      addBox(34,-8,-6, 3,1.4,3, dk, true); addBox(-18,-8,8, 3,1.4,3, dk, true);  // bar crates
       // glowing gates mark the ways down to the club
       const gate = (x, z, alongX, c) => {
         const ox = alongX ? 0 : 3.4, oz = alongX ? 3.4 : 0;
@@ -781,6 +842,12 @@ const MAPS = [
       };
       gate(-41.5, 0, true, pu); gate(30, 0, false, pu);
       gate(0, 10.5, false, cy); gate(0, -10.5, false, cy);
+      // bike ramps into the club sub-level, east and west
+      addRamp(38, 10, 0, 14, 10, -8, 8, dk2, pu);
+      addRamp(-38, -10, 0, -14, -10, -8, 8, dk2, pu);
+      gate(38.6, 10, true, pu); gate(-38.6, -10, true, pu);
+      lip(26, 5.7, 24.4, 0.6); lip(26, 14.3, 24.4, 0.6);       // ramp guard rails
+      lip(-26, -5.7, 24.4, 0.6); lip(-26, -14.3, 24.4, 0.6);
     }
   },
 ];
@@ -795,6 +862,7 @@ function loadMap(i) {
   mapMeshes = [];
   colliders.length = 0;
   movers.length = 0;
+  ramps.length = 0;
   mapIdx = i;
   const M = MAPS[i];
   mapSize = M.size;
@@ -803,6 +871,7 @@ function loadMap(i) {
   buildShell(M.size, M.floor, M.grid, M.wall, M.base);
   baseD = M.base ? M.base.d : 0;
   baseRects = M.base ? M.base.rects : [];
+  baseHoles = M.base ? M.base.holes : [];
   if (M.base) {
     const s2 = M.size/2 + 2;
     addSlab(-s2, s2, -s2, s2, M.base.holes, M.floor);   // walkable ground over the basement
@@ -988,8 +1057,8 @@ const ramCd = {};
 
 function updVehCollider(v) {
   const hw = v.hw || 1.8;
-  v.col.min.set(v.pos.x - hw, 0, v.pos.z - hw);
-  v.col.max.set(v.pos.x + hw, 1.8, v.pos.z + hw);
+  v.col.min.set(v.pos.x - hw, v.pos.y, v.pos.z - hw);
+  v.col.max.set(v.pos.x + hw, v.pos.y + 1.8, v.pos.z + hw);
 }
 
 function buildVehicles() {
@@ -1054,7 +1123,7 @@ function buildVehicles() {
     scene.add(g);
     const col = { min: new THREE.Vector3(), max: new THREE.Vector3(), vidx: i };
     colliders.push(col);
-    const v = { pos: new THREE.Vector3(x, 0, z), yaw, driver: null, kind, neon,
+    const v = { pos: new THREE.Vector3(x, 0, z), yaw, driver: null, kind, neon, vy: 0,
                 hw: kind === 'bike' ? 0.9 : 1.8, lean: 0,
                 group: g, meshes, wheels, col, prev: new THREE.Vector3(x, 0, z) };
     vehicles.push(v);
@@ -1067,8 +1136,8 @@ function tryVehicle() {
   if (me.veh >= 0) {
     const v = vehicles[me.veh];
     sendToHost({ t: 'vexit', v: me.veh,
-      p:  [+(v.pos.x + Math.cos(v.yaw)*2.5).toFixed(2), 0, +(v.pos.z - Math.sin(v.yaw)*2.5).toFixed(2)],
-      vp: [+v.pos.x.toFixed(2), +v.pos.z.toFixed(2), +v.yaw.toFixed(3)] });
+      p:  [+(v.pos.x + Math.cos(v.yaw)*2.5).toFixed(2), +v.pos.y.toFixed(2), +(v.pos.z - Math.sin(v.yaw)*2.5).toFixed(2)],
+      vp: [+v.pos.x.toFixed(2), +v.pos.z.toFixed(2), +v.yaw.toFixed(3), +v.pos.y.toFixed(2)] });
   } else {
     let best = -1, bd = 4.2;
     vehicles.forEach((v, i) => {
@@ -1086,7 +1155,7 @@ function onVDrv(vi, id) {
   v.driver = id;
   if (id === myId) {
     me.veh = vi; vehSpeed = 0;
-    me.pos.set(v.pos.x, 0, v.pos.z); me.vel.set(0, 0, 0);
+    me.pos.set(v.pos.x, v.pos.y, v.pos.z); me.vel.set(0, 0, 0);
     zoomed = false;
     wasThird = me.thirdPerson; me.thirdPerson = true;
     centerMsg(v.kind === 'bike'
@@ -1098,7 +1167,7 @@ function onVDrv(vi, id) {
 function onVExit(vi, id, p, vp) {
   const v = vehicles[vi]; if (!v) return;
   v.driver = null;
-  v.pos.set(vp[0], 0, vp[1]); v.yaw = vp[2];
+  v.pos.set(vp[0], vp[3] || 0, vp[1]); v.yaw = vp[2];
   if (id === myId) {
     me.veh = -1;
     me.pos.set(p[0], p[1], p[2]);
@@ -1128,8 +1197,8 @@ function driveVehicle(dt) {
   const R = bike ? 1.0 : 1.6;
   for (const c of colliders) {
     if (c === v.col) continue;
-    if (c.max.y < 0.5) continue;  // drive over very low slabs
-    if (c.min.y > 2.0) continue;  // and under bridges, skywalks and floating pads
+    if (c.max.y < v.pos.y + 0.5) continue;  // under the wheels: slabs, treads, low lips
+    if (c.min.y > v.pos.y + 2.0) continue;  // overhead: bridges, decks, the ground above a basement
     if (px > c.min.x - R && px < c.max.x + R && pz > c.min.z - R && pz < c.max.z + R) {
       const pens = [
         { d: px - (c.min.x - R), ax: 'x', s: -1 }, { d: (c.max.x + R) - px, ax: 'x', s: 1 },
@@ -1146,8 +1215,23 @@ function driveVehicle(dt) {
   const L = mapSize / 2 - 2.2;
   if (px < -L || px > L) { px = Math.max(-L, Math.min(L, px)); vehSpeed *= -0.2; }
   if (pz < -L || pz > L) { pz = Math.max(-L, Math.min(L, pz)); vehSpeed *= -0.2; }
-  v.pos.set(px, 0, pz);
-  me.pos.set(px, 0, pz);
+  // follow the ground: ramps carry you into the basements, open hatches drop you
+  const g = groundYAt(px, pz, v.pos.y);
+  let py = v.pos.y;
+  if (py - g < 1.0) { py = g; v.vy = 0; }            // hug slopes, down and up
+  else {                                             // airborne: fall, landing on any box top
+    v.vy -= 28 * dt;
+    const oldY = py; py += v.vy * dt;
+    if (py <= g) { py = g; v.vy = 0; }
+    else for (const c of colliders) {
+      if (c === v.col || c.max.y > oldY + 0.01 || c.max.y < py) continue;
+      if (px > c.min.x - 0.5 && px < c.max.x + 0.5 && pz > c.min.z - 0.5 && pz < c.max.z + 0.5) {
+        py = c.max.y; v.vy = 0; break;
+      }
+    }
+  }
+  v.pos.set(px, py, pz);
+  me.pos.set(px, py, pz);
   me.vel.set(0, 0, 0); me.onGround = true;
   // ram damage: fast vehicle clips a nearby enemy on foot
   if (Math.abs(vehSpeed) > 8) {
@@ -1174,7 +1258,7 @@ function driveVehicle(dt) {
 
 function updateVehicles(dt) {
   for (const v of vehicles) {
-    v.group.position.set(v.pos.x, 0, v.pos.z);
+    v.group.position.set(v.pos.x, v.pos.y, v.pos.z);
     v.group.rotation.y = v.yaw;
     if (v.kind === 'bike') {
       const tgt = v.driver === myId ? v.lean : 0;
@@ -1220,7 +1304,7 @@ function updateTrails(now) {
     tr.owner = v.driver;
     const last = tr.pts[tr.pts.length - 1];
     if (!last || Math.hypot(v.pos.x - last.x, v.pos.z - last.z) > 2.0) {
-      tr.pts.push({ x: v.pos.x, z: v.pos.z, t: now });
+      tr.pts.push({ x: v.pos.x, y: v.pos.y, z: v.pos.z, t: now });
       if (tr.pts.length > TRAIL_MAX) tr.pts.shift();
     }
   });
@@ -1232,8 +1316,8 @@ function updateTrails(now) {
     const n = tr.pts.length;
     for (let i = 0; i < n; i++) {
       const p = tr.pts[i];
-      pos.setXYZ(i*2,   p.x, 0.12, p.z);
-      pos.setXYZ(i*2+1, p.x, 1.75, p.z);
+      pos.setXYZ(i*2,   p.x, (p.y || 0) + 0.12, p.z);
+      pos.setXYZ(i*2+1, p.x, (p.y || 0) + 1.75, p.z);
     }
     if (tr.idx !== n) {
       const idx = [];
@@ -1249,13 +1333,14 @@ function updateTrails(now) {
   const riding = me.veh >= 0 && vehicles[me.veh];
   const px = riding ? vehicles[me.veh].pos.x : me.pos.x;
   const pz = riding ? vehicles[me.veh].pos.z : me.pos.z;
-  if (!riding && (me.pos.y > 1.7 || me.pos.y < -1)) return; // clear over the wall, or beneath it
+  const py = riding ? vehicles[me.veh].pos.y : me.pos.y;
   const rr2 = riding ? 1.2 : 0.3;
   for (const [vi, tr] of trails) {
     const pts = tr.pts;
     const skipFrom = (riding && vi === me.veh) ? pts.length - 4 : Infinity;
     for (let i = 0; i < pts.length - 1 && i < skipFrom; i++) {
       const a = pts[i], b = pts[i+1];
+      if (Math.abs(py - (a.y || 0)) > 1.7) continue;  // the wall is above or below you
       const dx = b.x - a.x, dz = b.z - a.z;
       const L2 = dx*dx + dz*dz || 1e-6;
       let t = ((px - a.x)*dx + (pz - a.z)*dz) / L2;
@@ -1417,7 +1502,7 @@ function updateParts(dt) {
     const p = parts[i]; p.t -= dt;
     p.v.y += GRAVITY * 0.45 * dt;
     p.m.position.addScaledVector(p.v, dt);
-    const pfy = floorYAt(p.m.position.x, p.m.position.z) + 0.04;
+    const pfy = groundYAt(p.m.position.x, p.m.position.z, p.m.position.y) + 0.04;
     if (p.m.position.y < pfy) { p.m.position.y = pfy; p.v.y = Math.abs(p.v.y) * 0.4; p.v.x *= 0.8; p.v.z *= 0.8; }
     if (p.t <= 0) { scene.remove(p.m); parts.splice(i, 1); }
   }
@@ -1665,7 +1750,7 @@ function updateLocal(dt) {
     me.pos.x += me.vel.x * dt; collideAxis(me.pos, 'x');
     me.pos.z += me.vel.z * dt; collideAxis(me.pos, 'z');
     me.pos.y += me.vel.y * dt;
-    const rfy = floorYAt(me.pos.x, me.pos.z);
+    const rfy = groundYAt(me.pos.x, me.pos.z, me.pos.y);
     if (me.pos.y <= rfy) { me.pos.y = rfy; me.vel.y = 0; me.onGround = true; }
     else collideAxis(me.pos, 'y');
     // keep the hands on the rope: pull back inside the sphere, kill outward speed
@@ -1721,7 +1806,7 @@ function updateLocal(dt) {
   me.pos.y += me.vel.y*dt;
   const outside = features.fly &&
     (Math.abs(me.pos.x) > mapSize/2 + 1.2 || Math.abs(me.pos.z) > mapSize/2 + 1.2);
-  const fy = floorYAt(me.pos.x, me.pos.z);
+  const fy = groundYAt(me.pos.x, me.pos.z, me.pos.y);
   if (me.pos.y <= fy && !outside) { me.pos.y = fy; me.vel.y = 0; me.onGround = true; }
   else collideAxis(me.pos,'y');
 
@@ -1815,7 +1900,7 @@ function updateCamera(dt) {
   if (myAvatar) {
     myAvatar.group.visible = me.thirdPerson && !me.dead;
     if (driving && vehicles[me.veh]) {
-      myAvatar.group.position.set(me.pos.x, vehicles[me.veh].kind === 'bike' ? 0.95 : 0.62, me.pos.z);
+      myAvatar.group.position.set(me.pos.x, me.pos.y + (vehicles[me.veh].kind === 'bike' ? 0.95 : 0.62), me.pos.z);
       myAvatar.group.rotation.y = vehicles[me.veh].yaw;
       animatePose(myAvatar, 0, 0, 'seat');
     } else if (swingRope >= 0) {
@@ -1957,7 +2042,7 @@ function updateNades(dt, now) {
     const n = nades[i];
     n.v.y += (features.lowg ? -8 : GRAVITY) * 0.65 * dt;
     n.p.addScaledVector(n.v, dt);
-    const nfy = floorYAt(n.p.x, n.p.z) + 0.14;
+    const nfy = groundYAt(n.p.x, n.p.z, n.p.y) + 0.14;
     if (n.p.y < nfy) {
       n.p.y = nfy;
       n.v.y = Math.abs(n.v.y) > 1.2 ? -n.v.y * 0.45 : 0;
@@ -2063,7 +2148,7 @@ function updateRockets(dt) {
     r.mesh.position.copy(r.p);
     r.trailAcc += dt;
     if (r.trailAcc > 0.045 && parts.length < 70) { r.trailAcc = 0; burst(r.p, 0xffc07b, 1, 0.6, 0.3, 0.5); }
-    let hit = r.life <= 0 || r.p.y <= floorYAt(r.p.x, r.p.z) + 0.12;
+    let hit = r.life <= 0 || r.p.y <= groundYAt(r.p.x, r.p.z, r.p.y) + 0.12;
     if (!hit) for (const c of colliders) {
       if (r.p.x > c.min.x && r.p.x < c.max.x && r.p.y > c.min.y && r.p.y < c.max.y &&
           r.p.z > c.min.z && r.p.z < c.max.z) { hit = true; break; }
@@ -2256,9 +2341,9 @@ function updateRemotes(dt) {
       // riding: vehicle follows the driver's synced position; avatar sits in it
       const v = vehicles[pl.veh];
       v.driver = id;
-      v.pos.set(pl.cur.p.x, 0, pl.cur.p.z);
+      v.pos.set(pl.cur.p.x, pl.cur.p.y, pl.cur.p.z);
       v.yaw = lerpAngle(v.yaw, pl.vyaw || 0, t);
-      pl.av.group.position.set(pl.cur.p.x, v.kind === 'bike' ? 0.95 : 0.62, pl.cur.p.z);
+      pl.av.group.position.set(pl.cur.p.x, pl.cur.p.y + (v.kind === 'bike' ? 0.95 : 0.62), pl.cur.p.z);
       pl.av.group.rotation.y = v.yaw;
       animatePose(pl.av, 0, 0, 'seat');
     } else {
@@ -2594,7 +2679,7 @@ function tryHostWithCode(attempt) {
           conn.send({ t:'welcome', gv: GAME_VER, you: conn.peer, spawn, players: snapshot,
                       map: mapIdx, mode: gameMode, limit: killLimit, team,
                       pk: pickupState.map(s => s.active ? 1 : 0),
-                      vh: vehicles.map(v => [+v.pos.x.toFixed(1), +v.pos.z.toFixed(1), +v.yaw.toFixed(2), v.driver]),
+                      vh: vehicles.map(v => [+v.pos.x.toFixed(1), +v.pos.z.toFixed(1), +v.yaw.toFixed(2), v.driver, +v.pos.y.toFixed(1)]),
                       ft: [features.fly, features.cannon, features.meteor, features.lowg, features.ammo, features.heads],
                       op: [opts.bikeSpeed, opts.trailLife] });
           hostBroadcast({ t:'padd', id: conn.peer, name: players[conn.peer].name, color: m.color, p: spawn, team }, conn.peer);
@@ -2639,7 +2724,7 @@ function clientStart(code) {
         for (const id in m.players) addPlayer(id, m.players[id].name, m.players[id].color, m.players[id].p, m.players[id].team);
         if (m.vh) m.vh.forEach((d, i) => {
           const v = vehicles[i]; if (!v) return;
-          v.pos.set(d[0], 0, d[1]); v.yaw = d[2]; v.driver = d[3] || null;
+          v.pos.set(d[0], d[4] || 0, d[1]); v.yaw = d[2]; v.driver = d[3] || null;
           if (v.driver && players[v.driver]) players[v.driver].veh = i;
         });
         enterGame();
@@ -2725,8 +2810,8 @@ function onDie(id, by) {
     if (me.veh >= 0 && vehicles[me.veh]) {   // killed at the wheel: leave the car where it stopped
       const v = vehicles[me.veh];
       sendToHost({ t:'vexit', v: me.veh,
-        p: [+me.pos.x.toFixed(2), 0, +me.pos.z.toFixed(2)],
-        vp: [+v.pos.x.toFixed(2), +v.pos.z.toFixed(2), +v.yaw.toFixed(3)] });
+        p: [+me.pos.x.toFixed(2), +me.pos.y.toFixed(2), +me.pos.z.toFixed(2)],
+        vp: [+v.pos.x.toFixed(2), +v.pos.z.toFixed(2), +v.yaw.toFixed(3), +v.pos.y.toFixed(2)] });
       me.veh = -1; me.thirdPerson = wasThird;
     }
     me.dead = true; me.hp = 0; zoomed = false; swingRope = -1; updateHpHUD(); sfxDie();
