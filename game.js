@@ -6,7 +6,7 @@
 'use strict';
 
 /* ---------------- constants ---------------- */
-const GAME_VER     = 10;  // bump with index.html's game.js?v= on every release
+const GAME_VER     = 11;  // bump with index.html's game.js?v= on every release
 const ROOM_PREFIX  = 'arena-strike-x7-';
 let   mapSize      = 70;          // current map width/depth (per map)
 const EYE          = 1.62;        // eye height
@@ -151,14 +151,62 @@ function addGlow(x, y, z, w, h, d, color) {
   scene.add(m); mapMeshes.push(m);
 }
 
-function buildShell(size, floorC, gridC, wallC) {
+/* ---------------- basement layer ---------------- */
+/* maps may declare base: {d, rects, holes}. Inside a rect the floor is at
+   -d instead of 0; holes are the openings cut through the ground slab. */
+let baseRects = [], baseD = 0;
+function floorYAt(x, z) {
+  for (const r of baseRects)
+    if (x > r[0] && x < r[1] && z > r[2] && z < r[3]) return -baseD;
+  return 0;
+}
+
+/* descending staircase into a basement: n drops of 0.5 below ground */
+function addStairsDown(x, z, dx, dz, n, w, color) {
+  for (let i = 1; i <= n; i++)
+    addBox(x + dx*i, -0.5*i, z + dz*i, dx ? 1.05 : w, 0.5, dx ? w : 1.05, color, true);
+}
+
+/* ground slab (1 thick, top at y 0) covering [x0..x1]x[z0..z1] minus
+   rectangular holes [[hx0,hx1,hz0,hz1],...] */
+function addSlab(x0, x1, z0, z1, holes, color) {
+  const zs = [z0, z1];
+  holes.forEach(h => { zs.push(h[2], h[3]); });
+  zs.sort((a, b) => a - b);
+  for (let i = 0; i < zs.length - 1; i++) {
+    const za = Math.max(z0, zs[i]), zb = Math.min(z1, zs[i+1]);
+    if (zb - za < 0.01) continue;
+    let segs = [[x0, x1]];
+    for (const h of holes) {
+      if (h[2] <= za + 0.005 && h[3] >= zb - 0.005) {
+        const out = [];
+        for (const s of segs) {
+          if (h[1] <= s[0] || h[0] >= s[1]) { out.push(s); continue; }
+          if (h[0] > s[0]) out.push([s[0], h[0]]);
+          if (h[1] < s[1]) out.push([h[1], s[1]]);
+        }
+        segs = out;
+      }
+    }
+    for (const s of segs)
+      if (s[1] - s[0] > 0.01)
+        addBox((s[0]+s[1])/2, -1, (za+zb)/2, s[1]-s[0], 1, zb-za, color, true);
+  }
+}
+
+function buildShell(size, floorC, gridC, wallC, base) {
   const floor = new THREE.Mesh(
     new THREE.PlaneGeometry(size+4, size+4),   // ends at the walls: beyond them is sky
     new THREE.MeshLambertMaterial({color:floorC}));
   floor.rotation.x = -Math.PI/2; scene.add(floor);
+  if (base) floor.position.y = -base.d - 0.03;   // becomes the basement floor
   shootables.push(floor); obstacles.push(floor); mapMeshes.push(floor);
   const grid = new THREE.GridHelper(size, Math.round(size/2), gridC[0], gridC[1]);
   grid.position.y = 0.01; scene.add(grid); mapMeshes.push(grid);
+  if (base) {
+    const g2 = new THREE.GridHelper(size, Math.round(size/2), gridC[0], gridC[1]);
+    g2.position.y = -base.d + 0.01; scene.add(g2); mapMeshes.push(g2);
+  }
   const W = size/2;
   addBox(0,0,-W-1, size+2,5,2, wallC, true);
   addBox(0,0, W+1, size+2,5,2, wallC, true);
@@ -551,17 +599,20 @@ const MAPS = [
     }
   },
   { name: 'THE GRID', size: 200, portal: [0, 1.8, 0],
+    base: { d: 8, rects: [[-30,30,-30,30]],
+            holes: [[-30,-13.9,-2.5,2.5],[13.9,30,-2.5,2.5],[-2.5,2.5,21,26],[-2.5,2.5,-26,-21]] },
     cycles: [[-80,-80,0.79],[80,80,3.93],[-80,80,2.36],[80,-80,5.5],
              [-20,-90,0],[20,90,3.14],[-90,20,1.57],[90,-20,-1.57],
              [27,42,0],[-27,-42,3.14]],
     ropes: [[20, 12, 0, 8.5], [-20, 12, 0, 8.5], [0, 12, 75, 8.5], [0, 12, -75, 8.5]],
     floor: 0x04060c, grid: [0x1a7c8e, 0x0a3a46], wall: 0x0d1626,
     spawns: [[-90,0,-90],[90,0,90],[-90,0,90],[90,0,-90],[0,0,-94],[0,0,94],[-94,0,0],[94,0,0],
-             [35,5.9,35],[-35,5.9,-35]],
+             [35,5.9,35],[-35,5.9,-35],[0,-8,14]],
     vehicles: [],
     pickups: [[0,1.8,0,'D'],[0,0,-50,'H'],[0,0,50,'H'],[-50,0,50,'G'],[50,0,-50,'G'],
               [-90,0,0,'S'],[90,0,0,'S'],[82,18,82,'D'],[35,5.9,20,'A'],[-35,5.9,-20,'A'],
-              [27,0,27,'H'],[-27,0,-27,'H'],[50,0,42,'S'],[-50,0,-42,'A']],
+              [27,0,27,'H'],[-27,0,-27,'H'],[50,0,42,'S'],[-50,0,-42,'A'],
+              [0,-8,0,'D'],[18,-8,18,'H'],[-18,-8,-18,'H'],[18,-8,-18,'A'],[-18,-8,18,'G']],
     build() {
       const dk = 0x0b1322, dk2 = 0x101c30, cy = 0x35e0ff, og = 0xff9b35;
       // neon rim running along the arena walls
@@ -600,6 +651,26 @@ const MAPS = [
       bar(50,-30, 40,2, cy);  bar(25,-55, 2,40, og);
       bar(0,-80, 60,2, og);   bar(0,80, 60,2, cy);
       bar(-80,0, 2,60, og);   bar(80,0, 2,60, cy);
+      // the sub-grid pit: a basement arena under the disc platform.
+      // stairs descend from east and west, elevators rise at north and south,
+      // and every opening is marked by a glowing lip that bikes bounce off
+      addStairsDown(-30.5, 0, 1, 0, 16, 5, dk);
+      addStairsDown(30.5, 0, -1, 0, 16, 5, dk);
+      addMover(0, 23.5, 3, 3, -8.2, 0.25, 8);
+      addMover(0, -23.5, 3, 3, -8.2, 0.25, 8, 4);
+      addGlow(0, -1.45, 12, 24, 0.12, 0.4, cy);   // pit ceiling light lines
+      addGlow(0, -1.45, -12, 24, 0.12, 0.4, og);
+      const lip = (x,z,w,d) => { addBox(x,0,z, w,0.6,d, dk, true); addGlow(x,0.62,z, Math.max(0.4,w-0.4),0.12,Math.max(0.4,d-0.4), og); };
+      lip(-22,-2.8, 16.2,0.6); lip(-22,2.8, 16.2,0.6);    // west stair shaft
+      lip(22,-2.8, 16.2,0.6);  lip(22,2.8, 16.2,0.6);     // east stair shaft
+      lip(0,20.7, 5.6,0.6); lip(0,26.3, 5.6,0.6); lip(-2.8,23.5, 0.6,5); lip(2.8,23.5, 0.6,5);
+      lip(0,-20.7, 5.6,0.6); lip(0,-26.3, 5.6,0.6); lip(-2.8,-23.5, 0.6,5); lip(2.8,-23.5, 0.6,5);
+      [[-12,-12],[12,12],[-12,12],[12,-12]].forEach(([px,pz],i) => {   // pit pillars
+        addBox(px, -8, pz, 2, 7, 2, dk2, true);
+        addGlow(px+1.05, -8, pz, 0.12, 7, 0.6, i%2 ? og : cy);
+      });
+      addGlow(0, -7.96, 0, 18, 0.1, 0.5, cy); addGlow(0, -7.96, 0, 0.5, 0.1, 18, cy);
+      addBox(0,-8,-8, 3,1.4,3, dk, true); addBox(0,-8,8, 3,1.4,3, dk, true);
       // a recognizer looms over the south-west deck corner
       addBox(-56,0,-60, 3,16,3, dk, true); addBox(-44,0,-60, 3,16,3, dk, true);
       addBox(-50,14,-60, 17,3.5,4, dk, true);
@@ -615,15 +686,18 @@ const MAPS = [
     }
   },
   { name: 'END OF LINE', size: 140, portal: [0, 25.3, 0],
+    base: { d: 8, rects: [[-26,26,-13,13]],
+            holes: [[-26,-9.9,-2.5,2.5],[15.5,20.5,-2.5,2.5],[-2.5,2.5,8,13]] },
     cycles: [[-45,0,0],[45,0,3.14],[0,-40,1.57],[0,40,-1.57],[-60,8,0],[60,-8,3.14]],
     ropes: [[0, 11, 14, 7.6], [0, 11, -14, 7.6]],
     floor: 0x060811, grid: [0x6a4a9e, 0x2a1c3e], wall: 0x140f24,
     spawns: [[-40,0,-4],[40,0,4],[-64,0,0],[64,0,0],[0,5.9,-40],[0,5.9,40],
-             [-45,5.9,-45],[45,5.9,45],[-20,0,10],[20,0,-10]],
+             [-45,5.9,-45],[45,5.9,45],[-20,0,10],[20,0,-10],[0,-8,-6]],
     vehicles: [],
     pickups: [[0,25.3,0,'D'],[2.5,25.3,2.5,'S'],[0,0,-12,'H'],[0,0,12,'H'],
               [-30,0,0,'A'],[30,0,0,'A'],[-30,0,-40,'G'],[30,0,40,'G'],
-              [20,5.9,-40,'S'],[-20,5.9,40,'S'],[0,0,-56,'H'],[0,0,56,'H']],
+              [20,5.9,-40,'S'],[-20,5.9,40,'S'],[0,0,-56,'H'],[0,0,56,'H'],
+              [0,-8,0,'D'],[-18,-8,-7,'H'],[18,-8,7,'A'],[0,-8,-9,'G']],
     build() {
       const dk = 0x120e20, dk2 = 0x1a1430, cy = 0x35e0ff, og = 0xff9b35, pu = 0xb06cff;
       // the End of Line club: tallest tower in the city, portal on its roof
@@ -668,6 +742,23 @@ const MAPS = [
       // boulevard cover
       addBox(-12,0,-12, 3,2,3, dk, true);  addBox(12,0,12, 3,2,3, dk, true);
       addBox(12,0,-12, 2.5,1.3,2.5, dk, true); addBox(-12,0,12, 2.5,1.3,2.5, dk, true);
+      // the club's sub-level: a neon dance floor right under the tower.
+      // stairs from the west, an elevator east, a drop-in hatch north
+      addStairsDown(-26.5, 0, 1, 0, 16, 5, dk);
+      addMover(18, 0, 3, 3, -8.2, 0.25, 8, 4);
+      addGlow(0, -1.45, 6, 40, 0.12, 0.4, pu);    // sub-level ceiling light lines
+      addGlow(0, -1.45, -6, 40, 0.12, 0.4, cy);
+      const lip = (x,z,w,d) => { addBox(x,0,z, w,0.6,d, dk, true); addGlow(x,0.62,z, Math.max(0.4,w-0.4),0.12,Math.max(0.4,d-0.4), pu); };
+      lip(-18,-2.8, 16.2,0.6); lip(-18,2.8, 16.2,0.6);    // stair shaft
+      lip(18,-2.8, 5.6,0.6); lip(18,2.8, 5.6,0.6); lip(15.2,0, 0.6,5); lip(20.8,0, 0.6,5);
+      lip(0,7.7, 5.6,0.6); lip(0,13.3, 5.6,0.6); lip(-2.8,10.5, 0.6,5); lip(2.8,10.5, 0.6,5);
+      addGlow(0, -7.97, 0, 14, 0.06, 14, pu);             // the dance floor glows
+      addGlow(0, -7.9, 0, 15.5, 0.08, 0.5, cy); addGlow(0, -7.9, 0, 0.5, 0.08, 15.5, cy);
+      [[-14,-7],[14,7],[-14,7],[14,-7]].forEach(([px,pz],i) => {   // club pillars
+        addBox(px, -8, pz, 2, 7, 2, dk, true);
+        addGlow(px+1.05, -8, pz, 0.12, 7, 0.6, i%2 ? og : pu);
+      });
+      addBox(22,-8,7, 3,1.4,3, dk, true); addBox(-18,-8,8, 3,1.4,3, dk, true);  // bar crates
     }
   },
 ];
@@ -687,7 +778,19 @@ function loadMap(i) {
   mapSize = M.size;
   scene.fog.near = M.size * 0.8;
   scene.fog.far  = M.size * 1.6 + 30;
-  buildShell(M.size, M.floor, M.grid, M.wall);
+  buildShell(M.size, M.floor, M.grid, M.wall, M.base);
+  baseD = M.base ? M.base.d : 0;
+  baseRects = M.base ? M.base.rects : [];
+  if (M.base) {
+    const s2 = M.size/2 + 2;
+    addSlab(-s2, s2, -s2, s2, M.base.holes, M.floor);   // walkable ground over the basement
+    for (const r of baseRects) {                        // containment walls, flush with ground
+      addBox((r[0]+r[1])/2, -baseD, r[2]-0.6, r[1]-r[0]+2.4, baseD, 1.2, M.wall, true);
+      addBox((r[0]+r[1])/2, -baseD, r[3]+0.6, r[1]-r[0]+2.4, baseD, 1.2, M.wall, true);
+      addBox(r[0]-0.6, -baseD, (r[2]+r[3])/2, 1.2, baseD, r[3]-r[2], M.wall, true);
+      addBox(r[1]+0.6, -baseD, (r[2]+r[3])/2, 1.2, baseD, r[3]-r[2], M.wall, true);
+    }
+  }
   M.build();
   buildPickups();
   clearTrails();
@@ -1124,7 +1227,7 @@ function updateTrails(now) {
   const riding = me.veh >= 0 && vehicles[me.veh];
   const px = riding ? vehicles[me.veh].pos.x : me.pos.x;
   const pz = riding ? vehicles[me.veh].pos.z : me.pos.z;
-  if (!riding && me.pos.y > 1.7) return;        // leapt clear over the wall
+  if (!riding && (me.pos.y > 1.7 || me.pos.y < -1)) return; // clear over the wall, or beneath it
   const rr2 = riding ? 1.2 : 0.3;
   for (const [vi, tr] of trails) {
     const pts = tr.pts;
@@ -1255,10 +1358,10 @@ function updateMeteors(dt, now) {
     const dMe = Math.hypot(me.pos.x - mt.x, me.pos.z - mt.z);
     if (dMe < 24) shake = Math.max(shake, 0.55 - dMe * 0.02);
     if (isHost && !matchOver) {
-      if (!me.dead && dMe < METEOR_R && me.pos.y < 4) hostKill(myId, '$METEOR');
+      if (!me.dead && dMe < METEOR_R && me.pos.y < 4 && me.pos.y > -1) hostKill(myId, '$METEOR');
       for (const id in players) {
         const pl = players[id];
-        if (!pl.dead && pl.cur.p.y < 4 && Math.hypot(pl.cur.p.x - mt.x, pl.cur.p.z - mt.z) < METEOR_R)
+        if (!pl.dead && pl.cur.p.y < 4 && pl.cur.p.y > -1 && Math.hypot(pl.cur.p.x - mt.x, pl.cur.p.z - mt.z) < METEOR_R)
           hostKill(id, '$METEOR');
       }
     }
@@ -1292,7 +1395,8 @@ function updateParts(dt) {
     const p = parts[i]; p.t -= dt;
     p.v.y += GRAVITY * 0.45 * dt;
     p.m.position.addScaledVector(p.v, dt);
-    if (p.m.position.y < 0.04) { p.m.position.y = 0.04; p.v.y = Math.abs(p.v.y) * 0.4; p.v.x *= 0.8; p.v.z *= 0.8; }
+    const pfy = floorYAt(p.m.position.x, p.m.position.z) + 0.04;
+    if (p.m.position.y < pfy) { p.m.position.y = pfy; p.v.y = Math.abs(p.v.y) * 0.4; p.v.x *= 0.8; p.v.z *= 0.8; }
     if (p.t <= 0) { scene.remove(p.m); parts.splice(i, 1); }
   }
 }
@@ -1539,7 +1643,8 @@ function updateLocal(dt) {
     me.pos.x += me.vel.x * dt; collideAxis(me.pos, 'x');
     me.pos.z += me.vel.z * dt; collideAxis(me.pos, 'z');
     me.pos.y += me.vel.y * dt;
-    if (me.pos.y <= 0) { me.pos.y = 0; me.vel.y = 0; me.onGround = true; }
+    const rfy = floorYAt(me.pos.x, me.pos.z);
+    if (me.pos.y <= rfy) { me.pos.y = rfy; me.vel.y = 0; me.onGround = true; }
     else collideAxis(me.pos, 'y');
     // keep the hands on the rope: pull back inside the sphere, kill outward speed
     const dvx = me.pos.x - rp.anchor.x, dvy = me.pos.y + 1.5 - rp.anchor.y, dvz = me.pos.z - rp.anchor.z;
@@ -1594,7 +1699,8 @@ function updateLocal(dt) {
   me.pos.y += me.vel.y*dt;
   const outside = features.fly &&
     (Math.abs(me.pos.x) > mapSize/2 + 1.2 || Math.abs(me.pos.z) > mapSize/2 + 1.2);
-  if (me.pos.y <= 0 && !outside) { me.pos.y = 0; me.vel.y = 0; me.onGround = true; }
+  const fy = floorYAt(me.pos.x, me.pos.z);
+  if (me.pos.y <= fy && !outside) { me.pos.y = fy; me.vel.y = 0; me.onGround = true; }
   else collideAxis(me.pos,'y');
 
   // swing-momentum decay + rope grab
@@ -1829,8 +1935,9 @@ function updateNades(dt, now) {
     const n = nades[i];
     n.v.y += (features.lowg ? -8 : GRAVITY) * 0.65 * dt;
     n.p.addScaledVector(n.v, dt);
-    if (n.p.y < 0.14) {
-      n.p.y = 0.14;
+    const nfy = floorYAt(n.p.x, n.p.z) + 0.14;
+    if (n.p.y < nfy) {
+      n.p.y = nfy;
       n.v.y = Math.abs(n.v.y) > 1.2 ? -n.v.y * 0.45 : 0;
       n.v.x *= 0.78; n.v.z *= 0.78;
     }
@@ -1934,7 +2041,7 @@ function updateRockets(dt) {
     r.mesh.position.copy(r.p);
     r.trailAcc += dt;
     if (r.trailAcc > 0.045 && parts.length < 70) { r.trailAcc = 0; burst(r.p, 0xffc07b, 1, 0.6, 0.3, 0.5); }
-    let hit = r.life <= 0 || r.p.y <= 0.12;
+    let hit = r.life <= 0 || r.p.y <= floorYAt(r.p.x, r.p.z) + 0.12;
     if (!hit) for (const c of colliders) {
       if (r.p.x > c.min.x && r.p.x < c.max.x && r.p.y > c.min.y && r.p.y < c.max.y &&
           r.p.z > c.min.z && r.p.z < c.max.z) { hit = true; break; }
