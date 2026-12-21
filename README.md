@@ -96,6 +96,13 @@ automatically. The bar under the room code shows the live match score.
   can switch the whole room to any level and tune light-cycle speed
   (0.7×/1×/1.5×) and trail length (4s/9s/16s); everyone else sees the current
   settings. ⚙ button on touch screens.
+- **Tron maps** — two levels built for light-cycle combat, styled after
+  Tron: Legacy. **THE GRID** (160 m): a vast black arena with cyan grid
+  lines, a neon rim running along the walls, right-angled lane barriers,
+  a disc-wars platform at the centre and a Recognizer looming over the
+  corner — 8 light cycles. **END OF LINE** (100 m): a neon city of
+  edge-lit towers in cyan, orange and purple, with the End of Line club
+  on the tallest roof (elevator up, portal on top) — 4 light cycles.
 - Characters **walk with animated legs and arms**, and sit in vehicles.
 
 ## Radar & kill streaks
