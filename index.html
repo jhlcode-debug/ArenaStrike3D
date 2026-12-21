@@ -119,6 +119,22 @@
   #btnView { right:40px; bottom:276px; width:46px; height:46px; font-size:16px; }
   #btnZoom { right:100px; bottom:236px; width:46px; height:46px; font-size:16px; }
   #btnVeh  { right:100px; bottom:296px; width:46px; height:46px; font-size:16px; }
+  #btnMenu { right:40px; bottom:336px; width:46px; height:46px; font-size:18px; }
+  /* in-game menu (P) */
+  #gameMenu { position:fixed; inset:0; display:none; align-items:center; justify-content:center;
+              background:#04070dcc; z-index:40; }
+  .gmBox { background:#0d1420; border:1px solid #2b3c57; border-radius:14px; padding:22px 26px;
+           width:min(430px, 92vw); box-shadow:0 18px 60px #000a; }
+  .gmBox h2 { margin:0 0 4px; font-size:19px; letter-spacing:2px; color:#dfe9f7; }
+  .gmNote { font-size:11.5px; color:#7f93b0; margin-bottom:12px; }
+  .gmLbl { font-size:11px; letter-spacing:1.5px; color:#8fa5c4; margin:12px 0 5px; }
+  .gmRow { display:grid; grid-template-columns:repeat(3, 1fr); gap:7px; }
+  .gmRow button { padding:8px 0; font-size:12.5px; background:#1c2636; border:1px solid #31425e;
+                  color:#8699b5; border-radius:8px; cursor:pointer; }
+  .gmRow button.sel { background:#22406b; border-color:#5aa2e0; color:#fff; }
+  .gmRow button:disabled { opacity:0.45; cursor:default; }
+  #gmResume { margin-top:16px; width:100%; padding:10px 0; font-size:14px; font-weight:700;
+              background:#2f80ed; border:none; border-radius:9px; color:#fff; cursor:pointer; }
   @media (pointer: coarse) {
     #wpnBar { display:none; }           /* weapon button shows the current gun instead */
     #radar { width:100px; height:100px; left:10px; top:10px; }
@@ -188,7 +204,8 @@
     <div class="help">
       <span class="key">WASD</span> move &nbsp;<span class="key">Mouse</span> aim/shoot &nbsp;<span class="key">1-6</span> weapons &nbsp;<span class="key">RMB</span> scope &nbsp;<span class="key">E</span> drive &nbsp;<span class="key">Space</span> jump &nbsp;<span class="key">Shift</span> sprint<br>
       <span class="key">G</span> grenade &nbsp;<span class="key">R</span> reload &nbsp;<span class="key">V</span> 1st/3rd person &nbsp;<span class="key">M</span> mute mic &nbsp;<span class="key">Tab</span> scores &nbsp;<span class="key">B</span> add bot (host)<br>
-      Step into the purple 🌀 portal to teleport the whole room &nbsp;·&nbsp; jump at a hanging 🪢 rope to swing, <span class="key">Space</span> lets go
+      Step into the purple 🌀 portal to teleport the whole room &nbsp;·&nbsp; jump at a hanging 🪢 rope to swing, <span class="key">Space</span> lets go<br>
+      🏍 Ride a neon light cycle (<span class="key">E</span>) — its glowing wall destroys whoever touches it &nbsp;·&nbsp; <span class="key">P</span> opens the game menu (level &amp; bike options)
     </div>
   </div>
 </div>
@@ -218,6 +235,27 @@
   <div id="lockHint">Click to capture mouse &amp; play</div>
 </div>
 
+<div id="gameMenu">
+  <div class="gmBox">
+    <h2>⚙ GAME MENU</h2>
+    <div class="gmNote" id="gmHostNote"></div>
+    <div class="gmLbl">LEVEL</div>
+    <div class="gmRow" id="gmMaps">
+      <button data-m="0">ARENA</button><button data-m="1">COMPOUND</button><button data-m="2">TOWERS</button>
+      <button data-m="3">DUST</button><button data-m="4">SKYLINE</button><button data-m="5">ASCENT</button>
+    </div>
+    <div class="gmLbl">LIGHT CYCLE SPEED</div>
+    <div class="gmRow" id="gmSpeed">
+      <button data-bs="0.7">CRUISE 0.7×</button><button data-bs="1">STANDARD 1×</button><button data-bs="1.5">GRID 1.5×</button>
+    </div>
+    <div class="gmLbl">LIGHT TRAIL LENGTH</div>
+    <div class="gmRow" id="gmTrail">
+      <button data-tl="4">SHORT 4s</button><button data-tl="9">CLASSIC 9s</button><button data-tl="16">ENDLESS 16s</button>
+    </div>
+    <button id="gmResume">RESUME &nbsp;(P)</button>
+  </div>
+</div>
+
 <div id="touchUI">
   <div id="joyBase"><div id="joyKnob"></div></div>
   <div class="tbtn" id="btnFire">FIRE</div>
@@ -228,10 +266,11 @@
   <div class="tbtn" id="btnView">👁</div>
   <div class="tbtn" id="btnZoom">🔭</div>
   <div class="tbtn" id="btnVeh">🚙</div>
+  <div class="tbtn" id="btnMenu">⚙</div>
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.2/dist/peerjs.min.js"></script>
-<script src="game.js?v=7"></script>
+<script src="game.js?v=8"></script>
 </body>
 </html>

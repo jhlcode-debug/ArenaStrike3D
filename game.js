@@ -6,7 +6,7 @@
 'use strict';
 
 /* ---------------- constants ---------------- */
-const GAME_VER     = 7;   // bump with index.html's game.js?v= on every release
+const GAME_VER     = 8;   // bump with index.html's game.js?v= on every release
 const ROOM_PREFIX  = 'arena-strike-x7-';
 let   mapSize      = 70;          // current map width/depth (per map)
 const EYE          = 1.62;        // eye height
@@ -301,7 +301,7 @@ function updateRopes() {
 
 /* pickups: [x, y(base), z, type]  — H health, A ammo, G grenades, S speed, D shield */
 const MAPS = [
-  { name: 'ARENA', size: 70, spawns: SPAWNS, vehicles: [], portal: [0, 3.8, 0],
+  { name: 'ARENA', size: 70, spawns: SPAWNS, vehicles: [], cycles: [[-30, 0, 0], [30, 0, 3.14]], portal: [0, 3.8, 0],
     ropes: [[16, 9, 0, 5.5], [-16, 9, 0, 5.5]], ...DARK,
     pickups: [[0,0,-8,'H'],[0,0,8,'H'],[-28,1.1,-28,'A'],[28,1.1,28,'A'],[-28,1.1,28,'G'],[28,1.1,-28,'G'],[-14,1.2,-20,'S'],[14,1.2,20,'D'],[19.5,7.1,0,'S']],
     build() {
@@ -340,7 +340,7 @@ const MAPS = [
       addBox(19.5,6.5,0, 3,0.6,3, 0x50607f, true);
     }
   },
-  { name: 'COMPOUND', size: 70, spawns: SPAWNS, vehicles: [], portal: [0, 4, 0],
+  { name: 'COMPOUND', size: 70, spawns: SPAWNS, vehicles: [], cycles: [[-30, -30, 0], [30, 30, 3.14]], portal: [0, 4, 0],
     ropes: [[0, 10, 0, 5], [0, 9, -12, 5.5], [0, 13, 18, 6]], ...DARK,
     pickups: [[0,0,0,'H'],[0,0,-24,'H'],[27,2.8,-12,'A'],[-27,2.8,12,'A'],[0,1.5,-12,'G'],[0,1.5,12,'G'],[24,1.4,-6,'S'],[-24,1.4,6,'D'],[0,10,26,'A']],
     build() {
@@ -374,7 +374,7 @@ const MAPS = [
       }
     }
   },
-  { name: 'TOWERS', size: 70, spawns: SPAWNS, vehicles: [], portal: [0, 3.6, 0],
+  { name: 'TOWERS', size: 70, spawns: SPAWNS, vehicles: [], cycles: [[-30, 0, 0], [30, 0, 3.14]], portal: [0, 3.6, 0],
     ropes: [[0, 11, 0, 6]], ...DARK,
     pickups: [[0,3.6,0,'D'],[20,2.8,20,'S'],[-20,2.8,-20,'S'],[-20,2.8,20,'A'],[20,2.8,-20,'G'],[0,1.3,-16,'H'],[0,1.3,16,'H'],[0,12.6,0,'S']],
     build() {
@@ -413,6 +413,7 @@ const MAPS = [
     floor: 0x3b3425, grid: [0x4a4231, 0x443c2c], wall: 0x6e5f44,
     spawns: [[-60,0,-60],[60,0,60],[-60,0,60],[60,0,-60],[0,0,-68],[0,0,68],[-68,0,0],[68,0,0],[-30,0,-55],[30,0,55]],
     vehicles: [[-62,-20,0],[62,20,3.14],[-20,62,1.57],[20,-62,-1.57]],
+    cycles: [[-5,-64,0],[5,64,3.14]],
     pickups: [[-52,1.2,-52,'A'],[52,1.2,52,'A'],[0,4,0,'D'],[-52,0,52,'S'],[52,0,-52,'S'],
               [0,0,-40,'H'],[0,0,40,'H'],[-40,0,0,'G'],[40,0,0,'G'],[0,0,-68,'H'],[0,0,68,'H'],
               [10,5.7,-30,'A'],[10,5.7,30,'G']],
@@ -456,6 +457,7 @@ const MAPS = [
   },
   { name: 'SKYLINE', size: 110, portal: [0, 14, 0],
     ropes: [[-24, 13, -34, 5], [22, 13, -34, 5], [0, 12, 10, 8.6], [22, 19, -8, 9]],
+    cycles: [[-16, 22, 0], [16, -22, 3.14]],
     floor: 0x20242e, grid: [0x303848, 0x2a3140], wall: 0x39455e,
     spawns: [[-28,0,-20],[24,0,22],[-24,0,24],[22,0,-20],[0,0,-26],[0,0,26],
              [-36,6,-34],[28,6,-34],[12,7,32],[30,8.5,-2]],
@@ -502,6 +504,7 @@ const MAPS = [
   },
   { name: 'ASCENT', size: 90, portal: [0, 16, 0],
     ropes: [[10.5, 9.5, 9.5, 5], [-9.2, 16, 6.6, 6], [0, 21, -9, 5.5]],
+    cycles: [[-22, 10, 0], [22, -10, 3.14]],
     floor: 0x241f33, grid: [0x37304d, 0x2e2840], wall: 0x453a63,
     spawns: [[-20,0,-20],[20,0,20],[-20,0,20],[20,0,-20],[0,0,-30],[0,0,30],[-30,0,0],[30,0,0]],
     vehicles: [],
@@ -559,6 +562,7 @@ function loadMap(i) {
   buildShell(M.size, M.floor, M.grid, M.wall);
   M.build();
   buildPickups();
+  clearTrails();
   buildVehicles();
   buildCannons();
   buildPortal();
@@ -730,8 +734,9 @@ let vehSpeed = 0, engAcc = 0, wasThird = false;
 const ramCd = {};
 
 function updVehCollider(v) {
-  v.col.min.set(v.pos.x - 1.8, 0, v.pos.z - 1.8);
-  v.col.max.set(v.pos.x + 1.8, 1.8, v.pos.z + 1.8);
+  const hw = v.hw || 1.8;
+  v.col.min.set(v.pos.x - hw, 0, v.pos.z - hw);
+  v.col.max.set(v.pos.x + hw, 1.8, v.pos.z + hw);
 }
 
 function buildVehicles() {
@@ -744,29 +749,60 @@ function buildVehicles() {
     const ci = colliders.indexOf(v.col); if (ci >= 0) colliders.splice(ci, 1);
   }
   vehicles.length = 0;
-  (MAPS[mapIdx].vehicles || []).forEach(([x, z, yaw], i) => {
+  const M = MAPS[mapIdx];
+  const list = [
+    ...(M.vehicles || []).map(e => ({ e, kind: 'car' })),
+    ...(M.cycles   || []).map(e => ({ e, kind: 'bike' })),
+  ];
+  list.forEach(({ e: [x, z, yaw], kind }, i) => {
     const g = new THREE.Group();
-    const matB = new THREE.MeshLambertMaterial({ color: 0x5f7050 });
-    const matD = new THREE.MeshLambertMaterial({ color: 0x2c3340 });
-    const meshes = [];
+    const meshes = [], wheels = [];
     const add = (geo, mat, px, py, pz) => {
       const m = new THREE.Mesh(geo, mat);
       m.position.set(px, py, pz); m.userData.vidx = i;
       g.add(m); meshes.push(m); obstacles.push(m); shootables.push(m);
       return m;
     };
-    add(new THREE.BoxGeometry(2.2, 0.7, 3.9),  matB, 0, 0.85, 0);     // body (front = -Z)
-    add(new THREE.BoxGeometry(1.8, 0.55, 1.7), matB, 0, 1.45, 0.5);   // cabin
-    add(new THREE.BoxGeometry(2.0, 0.45, 0.3), matD, 0, 0.7, -2.0);   // bullbar
-    const wheels = [];
-    [[-1.05,-1.3],[1.05,-1.3],[-1.05,1.3],[1.05,1.3]].forEach(([wx, wz]) => {
-      const w = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.8, 0.8), matD);
-      w.position.set(wx, 0.4, wz); g.add(w); wheels.push(w);
-    });
+    let neon = 0;
+    if (kind === 'car') {
+      const matB = new THREE.MeshLambertMaterial({ color: 0x5f7050 });
+      const matD = new THREE.MeshLambertMaterial({ color: 0x2c3340 });
+      add(new THREE.BoxGeometry(2.2, 0.7, 3.9),  matB, 0, 0.85, 0);     // body (front = -Z)
+      add(new THREE.BoxGeometry(1.8, 0.55, 1.7), matB, 0, 1.45, 0.5);   // cabin
+      add(new THREE.BoxGeometry(2.0, 0.45, 0.3), matD, 0, 0.7, -2.0);   // bullbar
+      [[-1.05,-1.3],[1.05,-1.3],[-1.05,1.3],[1.05,1.3]].forEach(([wx, wz]) => {
+        const w = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.8, 0.8), matD);
+        w.position.set(wx, 0.4, wz); g.add(w); wheels.push(w);
+      });
+    } else {
+      // tron light cycle: sleek dark body, neon trim, two glowing hoop wheels
+      neon = i % 2 ? 0xff9b35 : 0x35e0ff;
+      const dark = new THREE.MeshLambertMaterial({ color: 0x10141c });
+      const glow = new THREE.MeshLambertMaterial({ color: 0x10141c, emissive: neon, emissiveIntensity: 1 });
+      add(new THREE.BoxGeometry(0.6, 0.5, 3.2),  dark, 0, 0.8, 0.1);    // body
+      add(new THREE.BoxGeometry(0.5, 0.35, 0.8), dark, 0, 0.7, -1.75);  // nose cowl
+      add(new THREE.BoxGeometry(0.5, 0.26, 1.1), dark, 0, 1.1, -0.55);  // canopy
+      add(new THREE.BoxGeometry(0.08, 0.07, 3.1), glow, 0, 1.09, 0.1);  // spine light
+      add(new THREE.BoxGeometry(0.04, 0.3, 2.7),  glow, 0.33, 0.78, 0.1);  // side strips
+      add(new THREE.BoxGeometry(0.04, 0.3, 2.7),  glow, -0.33, 0.78, 0.1);
+      const wheel = (r, pz) => {
+        const grp = new THREE.Group(); grp.position.set(0, r, pz);
+        const disc = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 0.26, 14), dark);
+        disc.rotation.z = Math.PI / 2; disc.userData.vidx = i;
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(r, 0.07, 6, 18), glow);
+        ring.rotation.y = Math.PI / 2;
+        grp.add(disc); grp.add(ring);
+        g.add(grp); wheels.push(grp);
+        meshes.push(disc); obstacles.push(disc); shootables.push(disc);
+      };
+      wheel(0.58, -1.45);
+      wheel(0.7, 1.3);
+    }
     scene.add(g);
     const col = { min: new THREE.Vector3(), max: new THREE.Vector3(), vidx: i };
     colliders.push(col);
-    const v = { pos: new THREE.Vector3(x, 0, z), yaw, driver: null,
+    const v = { pos: new THREE.Vector3(x, 0, z), yaw, driver: null, kind, neon,
+                hw: kind === 'bike' ? 0.9 : 1.8, lean: 0,
                 group: g, meshes, wheels, col, prev: new THREE.Vector3(x, 0, z) };
     vehicles.push(v);
     updVehCollider(v);
@@ -800,7 +836,9 @@ function onVDrv(vi, id) {
     me.pos.set(v.pos.x, 0, v.pos.z); me.vel.set(0, 0, 0);
     zoomed = false;
     wasThird = me.thirdPerson; me.thirdPerson = true;
-    centerMsg('🚙 Driving — WASD to drive, mouse to aim, E to exit', 2600);
+    centerMsg(v.kind === 'bike'
+      ? '🏍 Light cycle — WASD to ride, your light wall is lethal, E to exit'
+      : '🚙 Driving — WASD to drive, mouse to aim, E to exit', 2600);
   } else if (players[id]) players[id].veh = vi;
 }
 
@@ -824,18 +862,21 @@ function driveVehicle(dt) {
     thr = Math.max(-0.55, Math.min(1, -joyY));
     steer = Math.max(-1, Math.min(1, -joyX));
   }
-  vehSpeed += thr * 16 * dt;
+  const bike = v.kind === 'bike';
+  vehSpeed += thr * (bike ? 22 * opts.bikeSpeed : 16) * dt;
   if (!thr) vehSpeed *= Math.pow(0.3, dt);
-  vehSpeed = Math.max(-8, Math.min(18, vehSpeed));
-  v.yaw += steer * 2.0 * dt * Math.max(-1, Math.min(1, vehSpeed / 10));
+  vehSpeed = Math.max(bike ? -7 : -8, Math.min(bike ? 26 * opts.bikeSpeed : 18, vehSpeed));
+  v.yaw += steer * (bike ? 2.7 : 2.0) * dt * Math.max(-1, Math.min(1, vehSpeed / 10));
+  v.lean = bike ? steer * 0.3 * Math.max(-1, Math.min(1, vehSpeed / 14)) : 0;
   let px = v.pos.x - Math.sin(v.yaw) * vehSpeed * dt;
   let pz = v.pos.z - Math.cos(v.yaw) * vehSpeed * dt;
-  // push out of obstacles (approx circle, radius 1.6)
+  // push out of obstacles (approx circle)
   let hitWall = false;
-  const R = 1.6;
+  const R = bike ? 1.0 : 1.6;
   for (const c of colliders) {
     if (c === v.col) continue;
-    if (c.max.y < 0.5) continue; // drive over very low slabs
+    if (c.max.y < 0.5) continue;  // drive over very low slabs
+    if (c.min.y > 2.0) continue;  // and under bridges, skywalks and floating pads
     if (px > c.min.x - R && px < c.max.x + R && pz > c.min.z - R && pz < c.max.z + R) {
       const pens = [
         { d: px - (c.min.x - R), ax: 'x', s: -1 }, { d: (c.max.x + R) - px, ax: 'x', s: 1 },
@@ -871,16 +912,110 @@ function driveVehicle(dt) {
     }
   }
   engAcc += dt;
-  if (engAcc > 0.1) { engAcc = 0; blip(50 + Math.abs(vehSpeed) * 4, 0.1, 'sawtooth', 0.016); }
+  if (engAcc > 0.1) {
+    engAcc = 0;
+    if (bike) blip(120 + Math.abs(vehSpeed) * 6, 0.1, 'square', 0.012);
+    else blip(50 + Math.abs(vehSpeed) * 4, 0.1, 'sawtooth', 0.016);
+  }
 }
 
 function updateVehicles(dt) {
   for (const v of vehicles) {
     v.group.position.set(v.pos.x, 0, v.pos.z);
     v.group.rotation.y = v.yaw;
+    if (v.kind === 'bike') {
+      const tgt = v.driver === myId ? v.lean : 0;
+      v.group.rotation.z += (tgt - v.group.rotation.z) * Math.min(1, dt * 8);
+    }
     const dist = v.pos.distanceTo(v.prev); v.prev.copy(v.pos);
     for (const w of v.wheels) w.rotation.x -= dist / 0.4;
     updVehCollider(v);
+  }
+}
+
+/* ---------------- tron light trails ---------------- */
+const trails = new Map();          // vehicle idx -> { pts:[{x,z,t}], owner, mesh, geo }
+const TRAIL_MAX = 150;
+let trailSafeUntil = 0, lastZap = 0;
+
+function trailFor(vi, neon) {
+  let tr = trails.get(vi);
+  if (tr) return tr;
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(TRAIL_MAX * 6), 3));
+  const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
+    color: neon || 0x35e0ff,
+    transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false }));
+  mesh.frustumCulled = false;
+  scene.add(mesh);
+  tr = { pts: [], owner: null, mesh, geo, idx: 0 };
+  trails.set(vi, tr);
+  return tr;
+}
+function dropTrail(vi, tr) {
+  scene.remove(tr.mesh); tr.geo.dispose(); tr.mesh.material.dispose();
+  trails.delete(vi);
+}
+function clearTrails() {
+  for (const [vi, tr] of [...trails]) dropTrail(vi, tr);
+}
+function updateTrails(now) {
+  // every client derives the walls locally from bike positions — no extra net traffic
+  vehicles.forEach((v, vi) => {
+    if (v.kind !== 'bike' || !v.driver) return;
+    const tr = trailFor(vi, v.neon);
+    tr.owner = v.driver;
+    const last = tr.pts[tr.pts.length - 1];
+    if (!last || Math.hypot(v.pos.x - last.x, v.pos.z - last.z) > 2.0) {
+      tr.pts.push({ x: v.pos.x, z: v.pos.z, t: now });
+      if (tr.pts.length > TRAIL_MAX) tr.pts.shift();
+    }
+  });
+  const life = opts.trailLife * 1000;
+  for (const [vi, tr] of trails) {
+    while (tr.pts.length && now - tr.pts[0].t > life) tr.pts.shift();
+    if (tr.pts.length < 2 && !(vehicles[vi] && vehicles[vi].driver)) { dropTrail(vi, tr); continue; }
+    const pos = tr.geo.attributes.position;
+    const n = tr.pts.length;
+    for (let i = 0; i < n; i++) {
+      const p = tr.pts[i];
+      pos.setXYZ(i*2,   p.x, 0.12, p.z);
+      pos.setXYZ(i*2+1, p.x, 1.75, p.z);
+    }
+    if (tr.idx !== n) {
+      const idx = [];
+      for (let i = 0; i < n - 1; i++)
+        idx.push(i*2, i*2+1, i*2+2, i*2+1, i*2+3, i*2+2);
+      tr.geo.setIndex(idx); tr.idx = n;
+    }
+    tr.geo.setDrawRange(0, Math.max(0, (n - 1) * 6));
+    pos.needsUpdate = true;
+  }
+  // the walls are lethal: local player checks itself and reports to the host
+  if (!running || me.dead || matchOver || now < trailSafeUntil || now < lastZap) return;
+  const riding = me.veh >= 0 && vehicles[me.veh];
+  const px = riding ? vehicles[me.veh].pos.x : me.pos.x;
+  const pz = riding ? vehicles[me.veh].pos.z : me.pos.z;
+  if (!riding && me.pos.y > 1.7) return;        // leapt clear over the wall
+  const rr2 = riding ? 1.2 : 0.3;
+  for (const [vi, tr] of trails) {
+    const pts = tr.pts;
+    const skipFrom = (riding && vi === me.veh) ? pts.length - 4 : Infinity;
+    for (let i = 0; i < pts.length - 1 && i < skipFrom; i++) {
+      const a = pts[i], b = pts[i+1];
+      const dx = b.x - a.x, dz = b.z - a.z;
+      const L2 = dx*dx + dz*dz || 1e-6;
+      let t = ((px - a.x)*dx + (pz - a.z)*dz) / L2;
+      t = Math.max(0, Math.min(1, t));
+      const ex = a.x + dx*t - px, ez = a.z + dz*t - pz;
+      if (ex*ex + ez*ez < rr2) {
+        lastZap = now + 1200;
+        sendToHost({ t: 'zap', by: tr.owner === myId ? '$TRAIL' : tr.owner });
+        burst(new THREE.Vector3(px, 1.1, pz), 0x7ae8ff, 16, 5, 0.4, 1);
+        noiseBurst(0.2, 0.18, 900);
+        return;
+      }
+    }
   }
 }
 
@@ -1103,7 +1238,9 @@ let running = false;
 
 /* per-room game features (host picks on the menu, synced to joiners) */
 let features = { fly: 0, cannon: 0, meteor: 0, lowg: 0, ammo: 0, heads: 0 };
-const SPECIAL_NAMES = { '$VOID': 'THE VOID', '$CANNON': 'WALL CANNON', '$METEOR': '☄ METEOR' };
+/* room options set from the in-game P menu (host-controlled, synced) */
+let opts = { bikeSpeed: 1, trailLife: 9 };
+const SPECIAL_NAMES = { '$VOID': 'THE VOID', '$CANNON': 'WALL CANNON', '$METEOR': '☄ METEOR', '$TRAIL': '⚡ LIGHT WALL' };
 
 const me = {
   pos: new THREE.Vector3(0, 0, -28),
@@ -1124,6 +1261,52 @@ const keys = {};
 let mouseDown = false, mouseClicked = false, locked = false;
 let fallbackLook = false, lastLockTry = 0;   // mouse-look without pointer lock (e.g. embedded browsers)
 
+/* ---------------- in-game menu (P) ---------------- */
+let gmOpen = false;
+function toggleGameMenu(force) {
+  gmOpen = force !== undefined ? force : !gmOpen;
+  $('gameMenu').style.display = gmOpen ? 'flex' : 'none';
+  if (gmOpen) { if (document.exitPointerLock) document.exitPointerLock(); updateMenuSel(); }
+  else if (!IS_TOUCH && running) {
+    try { const p = $('c').requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch (e) {}
+  }
+}
+function updateMenuSel() {
+  $('gmHostNote').textContent = isHost
+    ? 'You are the host — changes apply to the whole room.'
+    : 'Only the host can change these.';
+  document.querySelectorAll('#gmMaps button').forEach(b => {
+    b.classList.toggle('sel', +b.dataset.m === mapIdx); b.disabled = !isHost;
+  });
+  document.querySelectorAll('#gmSpeed button').forEach(b => {
+    b.classList.toggle('sel', +b.dataset.bs === opts.bikeSpeed); b.disabled = !isHost;
+  });
+  document.querySelectorAll('#gmTrail button').forEach(b => {
+    b.classList.toggle('sel', +b.dataset.tl === opts.trailLife); b.disabled = !isHost;
+  });
+}
+function setupGameMenu() {
+  document.querySelectorAll('#gmMaps button').forEach(b => b.onclick = () => {
+    if (!isHost || matchOver) return;
+    const i = +b.dataset.m;
+    if (i !== mapIdx) hostSwapMap(i);
+    toggleGameMenu(false);
+  });
+  const sendOpts = () => {
+    hostBroadcast({ t: 'opts', o: [opts.bikeSpeed, opts.trailLife] });
+    updateMenuSel();
+  };
+  document.querySelectorAll('#gmSpeed button').forEach(b => b.onclick = () => {
+    if (!isHost) return; opts.bikeSpeed = +b.dataset.bs; sendOpts();
+  });
+  document.querySelectorAll('#gmTrail button').forEach(b => b.onclick = () => {
+    if (!isHost) return; opts.trailLife = +b.dataset.tl; sendOpts();
+  });
+  $('gmResume').onclick = () => toggleGameMenu(false);
+  const bm = $('btnMenu');
+  if (bm) bm.addEventListener('touchstart', e => { e.preventDefault(); toggleGameMenu(); });
+}
+
 function setupInput() {
   const cv = $('c');
   addEventListener('keydown', e => {
@@ -1136,6 +1319,7 @@ function setupInput() {
     if (e.code === 'KeyM') toggleMic();
     if (e.code === 'KeyG') throwNade();
     if (e.code === 'KeyE') tryVehicle();
+    if (e.code === 'KeyP') { e.preventDefault(); toggleGameMenu(); }
     if (/^Digit[1-6]$/.test(e.code)) switchWeapon(+e.code.slice(5) - 1);
   });
   addEventListener('keyup', e => {
@@ -1375,7 +1559,7 @@ function updateCamera(dt) {
   if (myAvatar) {
     myAvatar.group.visible = me.thirdPerson && !me.dead;
     if (driving && vehicles[me.veh]) {
-      myAvatar.group.position.set(me.pos.x, 0.62, me.pos.z);
+      myAvatar.group.position.set(me.pos.x, vehicles[me.veh].kind === 'bike' ? 0.95 : 0.62, me.pos.z);
       myAvatar.group.rotation.y = vehicles[me.veh].yaw;
       animatePose(myAvatar, 0, 0, 'seat');
     } else if (swingRope >= 0) {
@@ -1409,6 +1593,7 @@ function viewDir() {
 }
 
 function tryShoot() {
+  if (gmOpen) return;            // game menu open: clicks are for the menu
   const now = performance.now();
   const W = WEAPONS[me.weapon], mag = me.mags[me.weapon];
   if (me.dead || me.reloading || now - me.lastShot < W.fireMs) return;
@@ -1816,7 +2001,7 @@ function updateRemotes(dt) {
       v.driver = id;
       v.pos.set(pl.cur.p.x, 0, pl.cur.p.z);
       v.yaw = lerpAngle(v.yaw, pl.vyaw || 0, t);
-      pl.av.group.position.set(pl.cur.p.x, 0.62, pl.cur.p.z);
+      pl.av.group.position.set(pl.cur.p.x, v.kind === 'bike' ? 0.95 : 0.62, pl.cur.p.z);
       pl.av.group.rotation.y = v.yaw;
       animatePose(pl.av, 0, 0, 'seat');
     } else {
@@ -1941,6 +2126,12 @@ function hostHandle(fromId, m) {
     case 'fell': {
       const rec = fromId === myId ? me : players[fromId];
       if (rec && !rec.dead) hostKill(fromId, '$VOID');
+      break;
+    }
+    case 'zap': {   // rode into a light wall
+      const rec = fromId === myId ? me : players[fromId];
+      if (rec && !rec.dead)
+        hostKill(fromId, (m.by && (m.by === myId || players[m.by])) ? m.by : '$TRAIL');
       break;
     }
     case 'portal': {
@@ -2147,7 +2338,8 @@ function tryHostWithCode(attempt) {
                       map: mapIdx, mode: gameMode, limit: killLimit, team,
                       pk: pickupState.map(s => s.active ? 1 : 0),
                       vh: vehicles.map(v => [+v.pos.x.toFixed(1), +v.pos.z.toFixed(1), +v.yaw.toFixed(2), v.driver]),
-                      ft: [features.fly, features.cannon, features.meteor, features.lowg, features.ammo, features.heads] });
+                      ft: [features.fly, features.cannon, features.meteor, features.lowg, features.ammo, features.heads],
+                      op: [opts.bikeSpeed, opts.trailLife] });
           hostBroadcast({ t:'padd', id: conn.peer, name: players[conn.peer].name, color: m.color, p: spawn, team }, conn.peer);
           broadcastScores(); centerMsg(players[conn.peer].name + ' joined');
         } else hostHandle(conn.peer, m);
@@ -2183,6 +2375,7 @@ function clientStart(code) {
         gameMode = m.mode || 'ffa'; killLimit = m.limit || 20; me.team = m.team || null;
         if (m.ft) features = { fly: m.ft[0]||0, cannon: m.ft[1]||0, meteor: m.ft[2]||0,
                                lowg: m.ft[3]||0, ammo: m.ft[4]||0, heads: m.ft[5]||0 };
+        if (m.op) { opts.bikeSpeed = m.op[0] || 1; opts.trailLife = m.op[1] || 9; }
         loadMap(m.map || 0);
         if (m.pk) m.pk.forEach((a, i) => { if (pickupState[i]) pickupState[i].active = !!a; });
         me.pos.set(...m.spawn);
@@ -2223,6 +2416,9 @@ function clientHandle(m) {
     case 'strk':  onStreak(m.id, m.n); break;
     case 'ended': onEnded(m.id, m.by); break;
     case 'map':   onMapSwap(m.i, m.spawns); break;
+    case 'opts':  opts.bikeSpeed = m.o[0]; opts.trailLife = m.o[1];
+                  centerMsg('⚙ Host set bike speed ' + m.o[0] + 'x, trail ' + m.o[1] + 's', 1800);
+                  if (gmOpen) updateMenuSel(); break;
     case 'padd': addPlayer(m.id, m.name, m.color, m.p, m.team); centerMsg(m.name + ' joined'); break;
     case 'win': onWin(m.label); break;
     case 'reset': onReset(m.spawns); break;
@@ -2290,6 +2486,7 @@ function onSpawn(id, p) {
     me.mags = WEAPONS.map(w => ({ a: w.mag, r: w.reserve }));
     me.nades = 3; updateNadeHUD();
     me.shieldUntil = 0; me.speedUntil = 0; me.veh = -1; me.fellSent = false; swingRope = -1;
+    trailSafeUntil = performance.now() + 2500;
     me.pos.set(p[0], p[1], p[2]); me.vel.set(0,0,0);
     me.yaw = Math.atan2(me.pos.x, me.pos.z); me.pitch = 0; // face arena centre
     updateHpHUD(); updateAmmoHUD();
@@ -2604,6 +2801,7 @@ function loop() {
     updateMovers();
     updatePortal(dt, now);
     updateRopes();
+    updateTrails(now);
     updateCamera(dt);
     updateViewModel(dt, now);
     updateTracers(dt);
@@ -2624,4 +2822,5 @@ initScene();
 setupInput();
 setupTouch();
 setupMenu();
+setupGameMenu();
 loop();
