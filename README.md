@@ -77,6 +77,12 @@ automatically. The bar under the room code shows the live match score.
 - **Connectors everywhere** — bridges span Arena's lanes, skywalks link the
   Towers corner towers, and staircases climb Compound's roof, Dust's NW
   building and Ascent's NE tower, so every big object has a way up and across.
+- **Playground builds** — every map has a signature parkour attraction:
+  a 32-pad sky ring circling Arena, a watchtower pad-spiral in Compound,
+  a floating crown above the Towers ziggurat, a 120 m elevated highway
+  crossing Dust on pillars, a construction crane (with a 9 m swing rope)
+  plus an 18 m supertower in Skyline, and a shrinking-pad "heaven climb"
+  above Ascent's spire ending at a sky sanctuary.
 - **Vehicles** (Dust) — walk up to a buggy and press **E** to drive. WASD
   drives, the mouse still aims and shoots, and running an enemy over at speed
   deals heavy damage. Press E again to get out.
