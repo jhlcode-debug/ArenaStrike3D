@@ -23,8 +23,9 @@ const WEAPONS = [
   { name:'MG',      dmg:11, hdmg:22, fireMs:68,  mag:50, reserve:200, reloadMs:2300, spread:0.030, auto:true,  pellets:1, range:100, tracer:0xffb36b, sndF:760,  gunScale:[1.3,1.3,1.15] },
   { name:'SHOTGUN', dmg:9,  hdmg:16, fireMs:900, mag:6,  reserve:30,  reloadMs:2400, spread:0.055, auto:false, pellets:8, range:45,  tracer:0xff8a7a, sndF:420,  gunScale:[1.6,1.4,0.9] },
   { name:'SNIPER',  dmg:85, hdmg:170,fireMs:1200,mag:5,  reserve:20,  reloadMs:2600, spread:0.001, auto:false, pellets:1, range:200, tracer:0xb7f7ff, sndF:520,  gunScale:[1.1,1.1,1.6] },
+  { name:'ROCKET',  dmg:95, hdmg:95, fireMs:1500,mag:4,  reserve:12,  reloadMs:3000, spread:0,     auto:false, pellets:1, range:100, tracer:0xffa36b, sndF:180,  gunScale:[1.9,1.9,1.7] },
 ];
-const SNIPER = 4;
+const SNIPER = 4, ROCKET = 5;
 const NET_MS       = 50;          // 20 Hz state send
 const RESPAWN_MS   = 3000;
 const COLORS       = ['#e74c3c','#3498db','#2ecc71','#f1c40f','#9b59b6','#e67e22','#1abc9c','#fd79a8'];
@@ -787,6 +788,22 @@ let myId = null, myName = 'Player', myColor = COLORS[0];
 let isHost = false, peer = null, hostConn = null;
 let gameMode = 'ffa', killLimit = 20, matchOver = false;
 let selectedMode = 'ffa', selectedLimit = 20;
+/* gun game: 2 kills per weapon, first through the list wins */
+const GUN_ORDER = [1, 2, 3, 0, 4, 5];   // pistol→MG→shotgun→rifle→sniper→rocket
+function gunLevelOf(kills) { return Math.min(GUN_ORDER.length - 1, Math.floor(kills / 2)); }
+function setGunLevel() {
+  if (gameMode !== 'gun') return;
+  const lvl = gunLevelOf(me.kills), w = GUN_ORDER[lvl];
+  if (me.weapon === w) return;
+  cancelReload();
+  me.weapon = w; zoomed = false;
+  me.mags[w] = { a: WEAPONS[w].mag, r: WEAPONS[w].reserve };
+  if (myAvatar) { const gs = WEAPONS[w].gunScale; myAvatar.gun.scale.set(gs[0], gs[1], gs[2]); }
+  setVMWeapon(); updateAmmoHUD();
+  centerMsg(`🔫 WEAPON ${lvl+1}/${GUN_ORDER.length} — ${WEAPONS[w].name}` +
+            (lvl === GUN_ORDER.length - 1 ? '  (FINAL!)' : ''), 2300);
+  blip(600, .1, 'triangle', .08, 350); setTimeout(() => blip(820, .12, 'triangle', .08, 350), 110);
+}
 const TEAM_COLORS = { R: '#e74c3c', B: '#3498db' };
 const TEAM_NAMES  = { R: 'RED TEAM', B: 'BLUE TEAM' };
 function teamOf(id) { return id === myId ? me.team : (players[id] && players[id].team) || null; }
@@ -831,7 +848,7 @@ function setupInput() {
     if (e.code === 'KeyM') toggleMic();
     if (e.code === 'KeyG') throwNade();
     if (e.code === 'KeyE') tryVehicle();
-    if (/^Digit[1-5]$/.test(e.code)) switchWeapon(+e.code.slice(5) - 1);
+    if (/^Digit[1-6]$/.test(e.code)) switchWeapon(+e.code.slice(5) - 1);
   });
   addEventListener('keyup', e => {
     keys[e.code] = false;
@@ -1043,6 +1060,16 @@ function tryShoot() {
   vmKick = 0.055; flashUntil = now + 45;
 
   const origin = new THREE.Vector3(me.pos.x, me.pos.y+EYE + (me.veh >= 0 ? 0.6 : 0), me.pos.z);
+  if (me.weapon === ROCKET) {   // projectile, not hitscan
+    const dir = viewDir();
+    const o = origin.clone().addScaledVector(dir, 0.8);
+    const v = dir.multiplyScalar(ROCKET_SPEED);
+    spawnRocket(o, v, true, myId);
+    sendToHost({ t:'rok', o:[+o.x.toFixed(2),+o.y.toFixed(2),+o.z.toFixed(2)],
+                          v:[+v.x.toFixed(2),+v.y.toFixed(2),+v.z.toFixed(2)] });
+    vmKick = 0.13;
+    return;
+  }
   const dmgMap = {}, ends = [];
   const spread = (me.weapon === SNIPER && !zoomActive()) ? 0.035 : W.spread; // sniper hip-fire penalty
   for (let p = 0; p < W.pellets; p++) {
@@ -1091,6 +1118,7 @@ function cancelReload() {
 }
 
 function switchWeapon(i) {
+  if (gameMode === 'gun' && running) return;   // gun game: your kills pick your weapon
   if (i === me.weapon || !WEAPONS[i] || me.dead) return;
   cancelReload();
   me.weapon = i; zoomed = false;
@@ -1187,6 +1215,68 @@ function explode(n) {
   }
 }
 function updateNadeHUD() { $('nadeTag').textContent = '💣 ' + me.nades; }
+
+/* ---------------- rockets ---------------- */
+const ROCKET_SPEED = 30, ROCKET_RADIUS = 5.5, ROCKET_DMG = 105;
+const rockets = [];
+const rokGeo = new THREE.BoxGeometry(0.18, 0.18, 0.55);
+const rokMat = new THREE.MeshLambertMaterial({ color: 0x565d68, emissive: 0x8a3311, emissiveIntensity: 0.55 });
+function spawnRocket(o, v, mine, owner) {
+  const mesh = new THREE.Mesh(rokGeo, rokMat);
+  mesh.position.copy(o); mesh.lookAt(o.clone().add(v));
+  scene.add(mesh);
+  rockets.push({ p: o.clone(), v: v.clone(), mesh, mine, owner, life: 4, trailAcc: 0 });
+  blip(230, .3, 'sawtooth', .09, 160);
+}
+function rocketBoom(r) {
+  scene.remove(r.mesh);
+  const mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 8),
+    new THREE.MeshBasicMaterial({ color: 0xffa36b, transparent: true, opacity: 0.85 }));
+  mesh.position.copy(r.p); scene.add(mesh);
+  booms.push({ mesh, t: 0.4 });
+  burst(r.p.clone(), 0xff9a5a, 14, 8, 0.8, 6);
+  blip(65, .5, 'sawtooth', .22, -40); noiseBurst(0.5, 0.24, 450);
+  const dCam = camera.position.distanceTo(r.p);
+  if (dCam < 16) shake = Math.max(shake, 0.5 * (1 - dCam / 16));
+  if (!r.mine) return;
+  // shooter computes splash damage (same trust model as grenades); can rocket-jump yourself
+  const cands = [{ id: myId, p: me.pos, dead: me.dead }];
+  for (const id in players) cands.push({ id, p: players[id].cur.p, dead: players[id].dead });
+  for (const c of cands) {
+    if (c.dead || sameTeam(myId, c.id)) continue;
+    const chest = c.p.clone().add(new THREE.Vector3(0, 1.0, 0));
+    const d = chest.distanceTo(r.p);
+    if (d < ROCKET_RADIUS && blastLOS(r.p, chest)) {
+      const dmg = Math.round(ROCKET_DMG * (1 - (d / ROCKET_RADIUS) * 0.75));
+      if (dmg > 0) sendToHost({ t:'hit', target: c.id, dmg });
+    }
+  }
+}
+function updateRockets(dt) {
+  for (let i = rockets.length - 1; i >= 0; i--) {
+    const r = rockets[i];
+    r.life -= dt;
+    r.p.addScaledVector(r.v, dt);
+    r.mesh.position.copy(r.p);
+    r.trailAcc += dt;
+    if (r.trailAcc > 0.045 && parts.length < 70) { r.trailAcc = 0; burst(r.p, 0xffc07b, 1, 0.6, 0.3, 0.5); }
+    let hit = r.life <= 0 || r.p.y <= 0.12;
+    if (!hit) for (const c of colliders) {
+      if (r.p.x > c.min.x && r.p.x < c.max.x && r.p.y > c.min.y && r.p.y < c.max.y &&
+          r.p.z > c.min.z && r.p.z < c.max.z) { hit = true; break; }
+    }
+    if (!hit) {   // direct body hit (never the shooter)
+      if (r.owner !== myId && !me.dead &&
+          me.pos.distanceTo(r.p) < 1.1) hit = true;
+      if (!hit) for (const id in players) {
+        const pl = players[id];
+        if (id === r.owner || pl.dead) continue;
+        if (pl.cur.p.clone().add(new THREE.Vector3(0,1,0)).distanceTo(r.p) < 1.1) { hit = true; break; }
+      }
+    }
+    if (hit) { rocketBoom(r); rockets.splice(i, 1); }
+  }
+}
 
 /* ---------------- active-effect HUD ---------------- */
 let fxTagAcc = 0;
@@ -1312,6 +1402,11 @@ function refreshBoard() {
     $('matchTag').innerHTML =
       `<span style="color:#ff8a8a">RED ${teamKillsTotal('R')}</span>&nbsp;·&nbsp;` +
       `<span style="color:#7db8ff">${teamKillsTotal('B')} BLUE</span>&nbsp; first to ${killLimit}`;
+  } else if (gameMode === 'gun') {
+    setGunLevel();
+    const top = rows[0];
+    $('matchTag').textContent = `GUN GAME — your weapon ${gunLevelOf(me.kills)+1}/${GUN_ORDER.length}` +
+      (top && top.k > 0 ? ` · ${top.n.replace(' (you)','')} is on ${gunLevelOf(top.k)+1}` : '');
   } else {
     const top = rows[0];
     $('matchTag').textContent = `first to ${killLimit} kills` + (top && top.k > 0 ? ` — ${top.n.replace(' (you)','')} leads with ${top.k}` : '');
@@ -1494,6 +1589,10 @@ function hostHandle(fromId, m) {
       if (fromId !== myId) spawnNade(new THREE.Vector3(...m.o), new THREE.Vector3(...m.v), false);
       hostBroadcast({ ...m, id: fromId }, fromId);
       break;
+    case 'rok':
+      if (fromId !== myId) spawnRocket(new THREE.Vector3(...m.o), new THREE.Vector3(...m.v), false, fromId);
+      hostBroadcast({ ...m, id: fromId }, fromId);
+      break;
     case 'take': {
       const st = pickupState[m.idx]; if (!st || !st.active) return;
       st.respawnAt = performance.now() + PICKUP_RESPAWN_MS;
@@ -1638,7 +1737,8 @@ function broadcastScores() {
 
 function hostStart() {
   isHost = true;
-  gameMode = selectedMode; killLimit = selectedLimit;
+  gameMode = selectedMode;
+  killLimit = gameMode === 'gun' ? GUN_ORDER.length * 2 : selectedLimit;
   me.team = gameMode === 'team' ? 'R' : null;
   tryHostWithCode(0);
 }
@@ -1752,6 +1852,7 @@ function clientHandle(m) {
     case 'vnone': voiceCall(m.id); break;
     case 'shoot': drawRemoteShot(m); break;
     case 'nade': spawnNade(new THREE.Vector3(...m.o), new THREE.Vector3(...m.v), false); break;
+    case 'rok':  spawnRocket(new THREE.Vector3(...m.o), new THREE.Vector3(...m.v), false, m.id); break;
     case 'pick': onPick(m.idx, m.by); break;
     case 'pup': if (pickupState[m.idx]) pickupState[m.idx].active = true; break;
     case 'hp':
@@ -1834,6 +1935,7 @@ function addBot() {
   addPlayer(id, 'Bot ' + botN, color, p, team);
   const b = players[id];
   b.wp = randWaypoint(); b.nextShot = 0; b.nextThink = 0;
+  b.w = gameMode === 'gun' ? GUN_ORDER[0] : botN % 5;   // each bot favours a different gun
   hostBroadcast({ t:'padd', id, name: b.name, color, p, team });
   broadcastScores(); centerMsg('Bot ' + botN + ' joined');
 }
@@ -1858,6 +1960,7 @@ function updateBots(dt, now) {
   if (!isHost || matchOver) return;
   for (const id in players) {
     const b = players[id]; if (!b.bot || b.dead) continue;
+    if (gameMode === 'gun') b.w = GUN_ORDER[gunLevelOf(b.kills)];   // bots level up too
     // nearest living target (host player or other players)
     let best = null, bestD = 45;
     const cand = [{ id: myId, p: me.pos, dead: me.dead }];
@@ -1878,7 +1981,8 @@ function updateBots(dt, now) {
         engaged = true;
         b.tgt.ry = Math.atan2(-(tEye.x-eye.x), -(tEye.z-eye.z));
         if (now > b.nextShot) {
-          b.nextShot = now + 420 + Math.random()*300;
+          const BW = WEAPONS[b.w] || WEAPONS[0];
+          b.nextShot = now + Math.max(320, BW.fireMs * 1.6) + Math.random()*300;
           // aim with error
           const aim = tEye.clone();
           aim.x += (Math.random()-0.5)*1.5; aim.y += (Math.random()-0.5)*1.2; aim.z += (Math.random()-0.5)*1.5;
@@ -1886,11 +1990,11 @@ function updateBots(dt, now) {
           _botRay.set(eye, dir); _botRay.far = 60;
           const hits = _botRay.intersectObjects(shootables, false).filter(h => h.object.userData.pid !== id);
           let end = eye.clone().addScaledVector(dir, 60);
-          const shotMsg = { t:'shoot', id, o:[eye.x,eye.y,eye.z], e:null, w:0 };
+          const shotMsg = { t:'shoot', id, o:[eye.x,eye.y,eye.z], e:null, w: b.w || 0 };
           if (hits.length) {
             end = hits[0].point;
             const pid = hits[0].object.userData.pid;
-            if (pid !== undefined) applyHit(id, pid, hits[0].object.userData.head ? WEAPONS[0].hdmg : WEAPONS[0].dmg);
+            if (pid !== undefined) applyHit(id, pid, hits[0].object.userData.head ? BW.hdmg : BW.dmg);
           }
           shotMsg.e = [[end.x, end.y, end.z]];
           hostBroadcast(shotMsg);
@@ -2114,6 +2218,7 @@ function loop() {
     updateRemotes(dt);
     updateBots(dt, now);
     updateNades(dt, now);
+    updateRockets(dt);
     updateZoom(dt);
     updateVehicles(dt);
     updateCannons(now);
