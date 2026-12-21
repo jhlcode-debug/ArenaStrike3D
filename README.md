@@ -37,6 +37,7 @@ no game server needed, so it can be hosted free on GitHub Pages.
 | Pistol | 28 / 70 | semi-auto | 12 | accurate, click per shot |
 | Machine gun | 11 / 22 | very fast | 50 | full auto, wide spread |
 | Shotgun | 8 pellets × 9 / 16 | slow | 6 | devastating up close, short range |
+| Sniper | 85 / 170 | very slow | 5 | right-click to scope; wildly inaccurate from the hip |
 
 ## Game modes
 
@@ -51,10 +52,13 @@ automatically. The bar under the room code shows the live match score.
 
 ## Maps, pickups, grenades, mobile
 
-- **Two maps** — the host picks *Arena* or *Compound* on the menu; everyone who
-  joins gets the same map automatically.
+- **Three maps** — the host picks *Arena*, *Compound* or *Towers* (a vertical
+  map with a climbable central ziggurat); everyone who joins gets the same map.
 - **Pickups** glow and spin around the map: red = +50 HP, blue = full ammo,
-  yellow = +2 grenades. They respawn 15 s after being taken.
+  yellow = +2 grenades, green = ⚡ 1.45× speed for 10 s, purple = 🛡 a shield
+  bubble that halves all damage for 15 s. They respawn 15 s after being taken.
+- **Career stats** (matches, wins, kills, deaths) are saved on your device and
+  shown on the menu.
 - **Grenades** (G key, 3 per life) bounce off walls and explode after 2 s —
   up to 95 damage at the centre of the blast, and yes, you can hurt yourself.
 - **Phones / tablets** get touch controls automatically: left side of the
