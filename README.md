@@ -108,13 +108,15 @@ automatically. The bar under the room code shows the live match score.
   huge city plates hover over underground plazas threaded with glowing
   pillars and tower bases, and the End of Line club crowns the tallest
   roof (elevator up, portal on top) — 6 light cycles.
-- **Basements** — both Tron maps also go *below* the floor. THE GRID hides
-  a pillared **combat pit** under the disc platform: stairs descend from
-  east and west, elevators rise at north and south, and glowing orange
-  lips mark every opening (hop over one to drop in — light cycles bounce
-  off them). END OF LINE hides the **club sub-level**: a glowing dance
-  floor under the tower with stairs, an elevator and a drop-in hatch.
-  Both hold their own pickups, including a Double-Damage at the centre.
+- **Basements** — both Tron maps also go *below* the floor, and every way
+  down stands under a glowing **gate arch**: walk straight through, no
+  jumping needed (the low lip rails around each opening still bounce
+  light cycles off). THE GRID (240 m) hides a 90 m pillared **combat
+  pit** under the disc platform — stairs descend through gates east and
+  west, elevators rise at north and south. END OF LINE (180 m) hides the
+  **club sub-level**, a glowing dance floor under the tower with stairs,
+  an elevator and drop-in hatches north and south. Both hold their own
+  pickups, including a Double-Damage at the centre.
 - Characters **walk with animated legs and arms**, and sit in vehicles.
 
 ## Radar & kill streaks
