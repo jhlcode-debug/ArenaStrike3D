@@ -6,6 +6,7 @@
 'use strict';
 
 /* ---------------- constants ---------------- */
+const GAME_VER     = 5;   // bump with index.html's game.js?v= on every release
 const ROOM_PREFIX  = 'arena-strike-x7-';
 let   mapSize      = 70;          // current map width/depth (per map)
 const EYE          = 1.62;        // eye height
@@ -1939,7 +1940,7 @@ function tryHostWithCode(attempt) {
           for (const id in players) if (id !== conn.peer)
             snapshot[id] = { name: players[id].name, color: players[id].color, team: players[id].team,
                              p: [players[id].cur.p.x, players[id].cur.p.y, players[id].cur.p.z] };
-          conn.send({ t:'welcome', you: conn.peer, spawn, players: snapshot,
+          conn.send({ t:'welcome', gv: GAME_VER, you: conn.peer, spawn, players: snapshot,
                       map: mapIdx, mode: gameMode, limit: killLimit, team,
                       pk: pickupState.map(s => s.active ? 1 : 0),
                       vh: vehicles.map(v => [+v.pos.x.toFixed(1), +v.pos.z.toFixed(1), +v.yaw.toFixed(2), v.driver]),
@@ -1969,6 +1970,11 @@ function clientStart(code) {
     hostConn.on('open', () => hostConn.send({ t:'join', name: myName, color: myColor }));
     hostConn.on('data', m => {
       if (m.t === 'welcome' && !joined) {
+        if (m.gv !== undefined && m.gv !== GAME_VER) {
+          clearTimeout(failT);
+          menuFail('Game version mismatch — press Ctrl+F5 to update, then rejoin.');
+          return;
+        }
         joined = true; clearTimeout(failT);
         myId = m.you; roomCode = code;
         gameMode = m.mode || 'ffa'; killLimit = m.limit || 20; me.team = m.team || null;
