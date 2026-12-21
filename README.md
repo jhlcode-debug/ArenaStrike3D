@@ -57,10 +57,19 @@ automatically. The bar under the room code shows the live match score.
 
 ## Maps, pickups, grenades, mobile
 
-- **Four maps** — the host picks *Arena*, *Compound*, *Towers* (a vertical map
-  with a climbable central ziggurat) or *Dust*, a big CS-style map with lanes,
-  two sites, a mid overpass and drivable vehicles; everyone who joins gets the
-  same map.
+- **Six maps** — the host picks *Arena*, *Compound*, *Towers* (a vertical map
+  with a climbable central ziggurat), *Dust* (a big CS-style map with lanes,
+  two sites, a mid overpass and drivable vehicles), *Skyline* (rooftop parkour:
+  jump the gaps between buildings, walk tightropes, ride elevators, climb
+  stairs — the portal crowns the central tower) or *Ascent* (a spiral of
+  floating platforms winding up a 16 m spire, with an express elevator and a
+  46 m tightrope); everyone who joins gets the same map.
+- **Teleport portals** — every map has a spinning purple portal in a
+  hard-to-reach spot. Step into it and the *whole room* teleports to a random
+  different map together, everyone respawned fresh with scores kept.
+- **Parkour moves** — stairs and low ledges are walked up automatically (no
+  jump needed), elevators carry you as they rise, and tightrope beams are just
+  wide enough to cross if you keep your nerve.
 - **Vehicles** (Dust) — walk up to a buggy and press **E** to drive. WASD
   drives, the mouse still aims and shoots, and running an enemy over at speed
   deals heavy damage. Press E again to get out.
