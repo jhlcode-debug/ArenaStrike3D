@@ -137,7 +137,7 @@ function addBox(x,y,z, w,h,d, color, isMap=false) {
 
 function buildShell(size, floorC, gridC, wallC) {
   const floor = new THREE.Mesh(
-    new THREE.PlaneGeometry(size+12, size+12),
+    new THREE.PlaneGeometry(size+4, size+4),   // ends at the walls: beyond them is sky
     new THREE.MeshLambertMaterial({color:floorC}));
   floor.rotation.x = -Math.PI/2; scene.add(floor);
   shootables.push(floor); obstacles.push(floor); mapMeshes.push(floor);
@@ -279,6 +279,7 @@ function loadMap(i) {
   M.build();
   buildPickups();
   buildVehicles();
+  buildCannons();
 }
 
 /* ---------------- pickups ---------------- */
@@ -393,12 +394,17 @@ function makeAvatar(id, name, colorHex) {
   return { group:g, head, gun, sprite:sp, bubble, legL, legR, armL, armR };
 }
 
-/* swing legs/arms by walk phase; seated = sitting pose for vehicles */
-function animatePose(av, phase, amp, seated) {
+/* swing legs/arms by walk phase; pose 'seat' = in a vehicle, 'fly' = airborne */
+function animatePose(av, phase, amp, pose) {
   if (!av.legL) return;
-  if (seated) {
+  if (pose === 'seat') {
     av.legL.rotation.x = av.legR.rotation.x = -1.25;
     av.armL.rotation.x = av.armR.rotation.x = -0.55;
+    return;
+  }
+  if (pose === 'fly') {   // superman: legs trailing, arms forward
+    av.legL.rotation.x = av.legR.rotation.x = 0.4;
+    av.armL.rotation.x = av.armR.rotation.x = -2.4;
     return;
   }
   const s = Math.sin(phase) * amp;
@@ -586,6 +592,127 @@ function updateVehicles(dt) {
   }
 }
 
+/* ---------------- wall cannons (feature) ---------------- */
+const cannons = [];
+const CANNON_MS = 850, CANNON_DMG = 14, CANNON_RANGE = 80;
+
+function buildCannons() {
+  for (const c of cannons) scene.remove(c.group);
+  cannons.length = 0;
+  if (!features.cannon) return;
+  const W = mapSize / 2;
+  const spots = [[0,-W],[0,W],[-W,0],[W,0],[-W,-W],[W,W],[-W,W],[W,-W]];
+  for (const [x, z] of spots) {
+    const g = new THREE.Group();
+    const base = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.0, 1.5),
+      new THREE.MeshLambertMaterial({ color: 0x45566f }));
+    base.position.y = 0.5; g.add(base);
+    const pivot = new THREE.Group(); pivot.position.y = 1.1; g.add(pivot);
+    const barrel = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.32, 2.0),
+      new THREE.MeshLambertMaterial({ color: 0x1d242e }));
+    barrel.position.z = 0.85; pivot.add(barrel);   // +Z: lookAt points it at the target
+    g.position.set(x, 5, z);
+    scene.add(g);
+    cannons.push({ group: g, pivot, pos: new THREE.Vector3(x, 6.1, z), next: 0 });
+  }
+}
+
+/* is this position trying to escape over the walls? */
+function escaping(p) {
+  const W = mapSize / 2;
+  if (Math.abs(p.x) > W + 1 || Math.abs(p.z) > W + 1) return true;          // already outside
+  return p.y > 4.3 && (Math.abs(p.x) > W - 10 || Math.abs(p.z) > W - 10);   // high up near a wall
+}
+
+function cannonShot(ci, e) {
+  const c = cannons[ci]; if (!c) return;
+  const end = new THREE.Vector3(e[0], e[1], e[2]);
+  c.pivot.lookAt(end);
+  const dir = end.clone().sub(c.pos).normalize();
+  tracer(c.pos.clone().addScaledVector(dir, 1.9), end, 0xff7a5a);
+  burst(end, 0xff8a5a, 4, 3, 0.3, 1);
+  const d = c.pos.distanceTo(me.pos);
+  if (d < 70) blip(150, .12, 'square', Math.max(0.01, 0.06 - d * 0.0007), -70);
+}
+
+function updateCannons(now) {
+  if (!cannons.length || !isHost || matchOver) return;
+  for (let ci = 0; ci < cannons.length; ci++) {
+    const c = cannons[ci];
+    if (now < c.next) continue;
+    let tid = null, tp = null, bd = CANNON_RANGE;
+    if (!me.dead && me.veh < 0 && escaping(me.pos)) { tid = myId; tp = me.pos; bd = c.pos.distanceTo(me.pos); }
+    for (const id in players) {
+      const pl = players[id];
+      if (pl.dead || pl.veh >= 0 || !escaping(pl.cur.p)) continue;
+      const d = c.pos.distanceTo(pl.cur.p);
+      if (d < bd) { bd = d; tid = id; tp = pl.cur.p; }
+    }
+    if (!tid || bd > CANNON_RANGE) { c.next = now + 220; continue; }
+    c.next = now + CANNON_MS;
+    const hit = Math.random() < 0.8;
+    const sp2 = hit ? 0.5 : 3.5;   // miss = visibly wide
+    const e = [ +(tp.x + (Math.random()-0.5)*sp2).toFixed(2),
+                +(tp.y + 1.1 + (Math.random()-0.5)*sp2*0.6).toFixed(2),
+                +(tp.z + (Math.random()-0.5)*sp2).toFixed(2) ];
+    hostBroadcast({ t: 'cshot', c: ci, e });
+    cannonShot(ci, e);
+    if (hit) applyHit('$CANNON', tid, CANNON_DMG);
+  }
+}
+
+/* ---------------- meteors (feature) ---------------- */
+const meteors = [];
+const METEOR_SPEED = 32, METEOR_R = 3.4;
+let nextMeteor = 0;
+
+function spawnMeteor(x, z) {
+  const m = new THREE.Mesh(new THREE.SphereGeometry(1.1, 10, 8),
+    new THREE.MeshLambertMaterial({ color: 0xff7b4a, emissive: 0x7a2200 }));
+  m.position.set(x, 78, z);
+  const ring = new THREE.Mesh(new THREE.RingGeometry(2.4, 3.4, 24),
+    new THREE.MeshBasicMaterial({ color: 0xff5533, transparent: true, opacity: 0.5, side: THREE.DoubleSide }));
+  ring.rotation.x = -Math.PI / 2; ring.position.set(x, 0.05, z);
+  scene.add(m); scene.add(ring);
+  meteors.push({ mesh: m, ring, x, z });
+  blip(55, .5, 'sawtooth', .05);   // incoming rumble
+}
+
+function updateMeteors(dt, now) {
+  if (isHost && features.meteor && running && !matchOver && now > nextMeteor) {
+    nextMeteor = now + 5000 + Math.random() * 6000;
+    const W = mapSize / 2 - 6;
+    const x = +((Math.random() - 0.5) * 2 * W).toFixed(1);
+    const z = +((Math.random() - 0.5) * 2 * W).toFixed(1);
+    hostBroadcast({ t: 'met', x, z });
+    spawnMeteor(x, z);
+  }
+  for (let i = meteors.length - 1; i >= 0; i--) {
+    const mt = meteors[i];
+    mt.mesh.position.y -= METEOR_SPEED * dt;
+    mt.mesh.rotation.x += dt * 3; mt.mesh.rotation.z += dt * 2.2;
+    mt.ring.material.opacity = 0.35 + 0.25 * Math.sin(now * 0.012);
+    if (mt.mesh.position.y > 0.9) continue;
+    // impact
+    burst(new THREE.Vector3(mt.x, 1, mt.z), 0xff7b4a, 16, 8, 0.9, 6);
+    noiseBurst(0.45, 0.2, 280);
+    const dMe = Math.hypot(me.pos.x - mt.x, me.pos.z - mt.z);
+    if (dMe < 24) shake = Math.max(shake, 0.55 - dMe * 0.02);
+    if (isHost && !matchOver) {
+      if (!me.dead && dMe < METEOR_R && me.pos.y < 4) hostKill(myId, '$METEOR');
+      for (const id in players) {
+        const pl = players[id];
+        if (!pl.dead && pl.cur.p.y < 4 && Math.hypot(pl.cur.p.x - mt.x, pl.cur.p.z - mt.z) < METEOR_R)
+          hostKill(id, '$METEOR');
+      }
+    }
+    scene.remove(mt.mesh); scene.remove(mt.ring);
+    mt.mesh.geometry.dispose(); mt.mesh.material.dispose();
+    mt.ring.geometry.dispose(); mt.ring.material.dispose();
+    meteors.splice(i, 1);
+  }
+}
+
 /* ---------------- particles ---------------- */
 const parts = [];
 const partGeo = new THREE.BoxGeometry(0.08, 0.08, 0.08);
@@ -664,6 +791,10 @@ const conns = {};              // host: peerId -> DataConnection
 const players = {};            // id -> remote/bot player record
 let roomCode = '';
 let running = false;
+
+/* per-room game features (host picks on the menu, synced to joiners) */
+let features = { fly: 0, cannon: 0, meteor: 0 };
+const SPECIAL_NAMES = { '$VOID': 'THE VOID', '$CANNON': 'WALL CANNON', '$METEOR': '☄ METEOR' };
 
 const me = {
   pos: new THREE.Vector3(0, 0, -28),
@@ -778,6 +909,8 @@ function updateLocal(dt) {
   const vz = (-fx*sin - fz*cos) * sp/len;
 
   if ((keys['Space']) && me.onGround) { me.vel.y = JUMP_V; me.onGround = false; }
+  else if (features.fly && keys['Space'] && !me.onGround)
+    me.vel.y = Math.min(me.vel.y + 60*dt, 9);   // jetpack thrust while held
   me.vel.y += GRAVITY*dt;
 
   // viewmodel bob + footsteps
@@ -791,13 +924,23 @@ function updateLocal(dt) {
   me.pos.x += vx*dt;              collideAxis(me.pos,'x');
   me.pos.z += vz*dt;              collideAxis(me.pos,'z');
   me.pos.y += me.vel.y*dt;
-  if (me.pos.y <= 0) { me.pos.y = 0; me.vel.y = 0; me.onGround = true; }
+  const outside = features.fly &&
+    (Math.abs(me.pos.x) > mapSize/2 + 1.2 || Math.abs(me.pos.z) > mapSize/2 + 1.2);
+  if (me.pos.y <= 0 && !outside) { me.pos.y = 0; me.vel.y = 0; me.onGround = true; }
   else collideAxis(me.pos,'y');
 
-  // keep inside arena just in case
-  const L = mapSize/2 - 0.5;
-  me.pos.x = Math.max(-L, Math.min(L, me.pos.x));
-  me.pos.z = Math.max(-L, Math.min(L, me.pos.z));
+  if (features.fly) {
+    // beyond the walls there is no ground: fall too far and you're gone
+    if (outside && me.pos.y < -14 && !me.fellSent) {
+      me.fellSent = true;
+      sendToHost({ t: 'fell' });
+    }
+  } else {
+    // keep inside arena just in case
+    const L = mapSize/2 - 0.5;
+    me.pos.x = Math.max(-L, Math.min(L, me.pos.x));
+    me.pos.z = Math.max(-L, Math.min(L, me.pos.z));
+  }
 
   // shooting (semi-auto weapons need a fresh click)
   if ((locked || fallbackLook || IS_TOUCH) && ((mouseDown && WEAPONS[me.weapon].auto) || mouseClicked)) tryShoot();
@@ -856,14 +999,18 @@ function updateCamera(dt) {
     if (driving && vehicles[me.veh]) {
       myAvatar.group.position.set(me.pos.x, 0.62, me.pos.z);
       myAvatar.group.rotation.y = vehicles[me.veh].yaw;
-      animatePose(myAvatar, 0, 0, true);
+      animatePose(myAvatar, 0, 0, 'seat');
+    } else if (features.fly && me.pos.y > 2.6 && !me.onGround) {
+      myAvatar.group.position.copy(me.pos);
+      myAvatar.group.rotation.y = me.yaw;
+      animatePose(myAvatar, 0, 0, 'fly');
     } else {
       myAvatar.group.position.copy(me.pos);
       myAvatar.group.rotation.y = me.yaw;
       const spd = Math.hypot(me.pos.x - myLastPX, me.pos.z - myLastPZ) / Math.max(dt || 0.016, 0.001);
       myAnimAmp += (Math.min(0.62, spd * 0.085) - myAnimAmp) * Math.min(1, (dt||0.016)*8);
       myAnimPh  += (dt||0.016) * Math.min(11, 2 + spd * 1.1);
-      animatePose(myAvatar, myAnimPh, myAnimAmp, false);
+      animatePose(myAvatar, myAnimPh, myAnimAmp);
     }
     myLastPX = me.pos.x; myLastPZ = me.pos.z;
     myAvatar.bubble.visible = me.shieldUntil > performance.now();
@@ -1086,7 +1233,7 @@ function centerMsg(txt, ms=2500) {
 }
 function esc(s){ const d=document.createElement('div'); d.textContent=s; return d.innerHTML; }
 
-function nameOf(id) { return id===myId ? myName : (players[id] ? players[id].name : '???'); }
+function nameOf(id) { return SPECIAL_NAMES[id] || (id===myId ? myName : (players[id] ? players[id].name : '???')); }
 function refreshBoard() {
   const rows = [];
   rows.push({ n:myName+' (you)', k:me.kills, d:me.deaths, c: me.team ? TEAM_COLORS[me.team] : myColor });
@@ -1150,17 +1297,21 @@ function updateRemotes(dt) {
       v.yaw = lerpAngle(v.yaw, pl.vyaw || 0, t);
       pl.av.group.position.set(pl.cur.p.x, 0.62, pl.cur.p.z);
       pl.av.group.rotation.y = v.yaw;
-      animatePose(pl.av, 0, 0, true);
+      animatePose(pl.av, 0, 0, 'seat');
     } else {
       pl.av.group.position.copy(pl.cur.p);
       pl.av.group.rotation.y = pl.cur.ry;
-      // walk cycle from horizontal speed
-      const dx = pl.cur.p.x - (pl.lastPX ?? pl.cur.p.x);
-      const dz = pl.cur.p.z - (pl.lastPZ ?? pl.cur.p.z);
-      const spd = Math.hypot(dx, dz) / Math.max(dt, 0.001);
-      pl.animAmp = (pl.animAmp || 0) + (Math.min(0.62, spd * 0.085) - (pl.animAmp || 0)) * Math.min(1, dt*8);
-      pl.animPh = (pl.animPh || 0) + dt * Math.min(11, 2 + spd * 1.1);
-      animatePose(pl.av, pl.animPh, pl.animAmp, false);
+      if (features.fly && pl.cur.p.y > 2.6) {
+        animatePose(pl.av, 0, 0, 'fly');
+      } else {
+        // walk cycle from horizontal speed
+        const dx = pl.cur.p.x - (pl.lastPX ?? pl.cur.p.x);
+        const dz = pl.cur.p.z - (pl.lastPZ ?? pl.cur.p.z);
+        const spd = Math.hypot(dx, dz) / Math.max(dt, 0.001);
+        pl.animAmp = (pl.animAmp || 0) + (Math.min(0.62, spd * 0.085) - (pl.animAmp || 0)) * Math.min(1, dt*8);
+        pl.animPh = (pl.animPh || 0) + dt * Math.min(11, 2 + spd * 1.1);
+        animatePose(pl.av, pl.animPh, pl.animAmp);
+      }
     }
     pl.lastPX = pl.cur.p.x; pl.lastPZ = pl.cur.p.z;
     pl.av.group.visible = !pl.dead;
@@ -1264,6 +1415,11 @@ function hostHandle(fromId, m) {
       hostBroadcast({ t:'vex', v: m.v, id: fromId, p: m.p, vp: m.vp });
       onVExit(m.v, fromId, m.p, m.vp);
       break;
+    case 'fell': {
+      const rec = fromId === myId ? me : players[fromId];
+      if (rec && !rec.dead) hostKill(fromId, '$VOID');
+      break;
+    }
     case 'shoot':
       if (fromId !== myId) drawRemoteShot(m);
       hostBroadcast({ ...m, id: fromId }, fromId);
@@ -1435,7 +1591,8 @@ function tryHostWithCode(attempt) {
           conn.send({ t:'welcome', you: conn.peer, spawn, players: snapshot,
                       map: mapIdx, mode: gameMode, limit: killLimit, team,
                       pk: pickupState.map(s => s.active ? 1 : 0),
-                      vh: vehicles.map(v => [+v.pos.x.toFixed(1), +v.pos.z.toFixed(1), +v.yaw.toFixed(2), v.driver]) });
+                      vh: vehicles.map(v => [+v.pos.x.toFixed(1), +v.pos.z.toFixed(1), +v.yaw.toFixed(2), v.driver]),
+                      ft: [features.fly, features.cannon, features.meteor] });
           hostBroadcast({ t:'padd', id: conn.peer, name: players[conn.peer].name, color: m.color, p: spawn, team }, conn.peer);
           broadcastScores(); centerMsg(players[conn.peer].name + ' joined');
         } else hostHandle(conn.peer, m);
@@ -1464,6 +1621,7 @@ function clientStart(code) {
         joined = true; clearTimeout(failT);
         myId = m.you; roomCode = code;
         gameMode = m.mode || 'ffa'; killLimit = m.limit || 20; me.team = m.team || null;
+        if (m.ft) features = { fly: m.ft[0]||0, cannon: m.ft[1]||0, meteor: m.ft[2]||0 };
         loadMap(m.map || 0);
         if (m.pk) m.pk.forEach((a, i) => { if (pickupState[i]) pickupState[i].active = !!a; });
         me.pos.set(...m.spawn);
@@ -1499,6 +1657,8 @@ function clientHandle(m) {
       break;
     case 'vdrv': onVDrv(m.v, m.id); break;
     case 'vex':  onVExit(m.v, m.id, m.p, m.vp); break;
+    case 'cshot': cannonShot(m.c, m.e); break;
+    case 'met':   spawnMeteor(m.x, m.z); break;
     case 'padd': addPlayer(m.id, m.name, m.color, m.p, m.team); centerMsg(m.name + ' joined'); break;
     case 'win': onWin(m.label); break;
     case 'reset': onReset(m.spawns); break;
@@ -1564,7 +1724,7 @@ function onSpawn(id, p) {
     cancelReload();
     me.mags = WEAPONS.map(w => ({ a: w.mag, r: w.reserve }));
     me.nades = 3; updateNadeHUD();
-    me.shieldUntil = 0; me.speedUntil = 0; me.veh = -1;
+    me.shieldUntil = 0; me.speedUntil = 0; me.veh = -1; me.fellSent = false;
     me.pos.set(p[0], p[1], p[2]); me.vel.set(0,0,0);
     me.yaw = Math.atan2(me.pos.x, me.pos.z); me.pitch = 0; // face arena centre
     updateHpHUD(); updateAmmoHUD();
@@ -1716,6 +1876,11 @@ function enterGame() {
   myAvatar.group.visible = false;
   myAvatar.sprite.visible = false; // don't show own name tag
   me.yaw = Math.atan2(me.pos.x, me.pos.z); // face arena centre
+  const fi = [];
+  if (features.fly)    fi.push('🕊 FLY — hold SPACE');
+  if (features.cannon) fi.push('💥 WALL CANNONS');
+  if (features.meteor) fi.push('☄ METEORS');
+  $('featTag').textContent = fi.join('  ·  ');
   updateHpHUD(); updateAmmoHUD(); updateNadeHUD(); setVMWeapon(); refreshBoard();
   if (IS_TOUCH) { $('touchUI').style.display = 'block'; $('lockHint').style.display = 'none'; }
   centerMsg(isHost ? 'Room ' + roomCode + ' created — share the code!' : 'Joined room ' + roomCode, 3500);
@@ -1745,6 +1910,11 @@ function setupMenu() {
   bindGroup('.mapBtn:not(.modeBtn):not(.limBtn)', b => selectedMap = +b.dataset.m);
   bindGroup('.modeBtn', b => selectedMode = b.dataset.mode);
   bindGroup('.limBtn',  b => selectedLimit = +b.dataset.l);
+  // feature toggles (multi-select)
+  document.querySelectorAll('.ftBtn').forEach(b => b.onclick = () => {
+    b.classList.toggle('sel');
+    features[b.dataset.f] = b.classList.contains('sel') ? 1 : 0;
+  });
   const savedName = localStorage.getItem('as3d_name');
   if (savedName) $('nameInput').value = savedName;
   saveStats(); // also renders the career line
@@ -1828,7 +1998,13 @@ function setupTouch() {
     el.addEventListener('touchend', e => { e.preventDefault(); if (up) up(); }, { passive: false });
   };
   bind('btnFire', () => { mouseDown = true; mouseClicked = true; }, () => { mouseDown = false; });
-  bind('btnJump', () => { if (running && !me.dead && me.onGround) { me.vel.y = JUMP_V; me.onGround = false; } });
+  bind('btnJump',
+    () => {
+      if (!running || me.dead) return;
+      if (me.onGround) { me.vel.y = JUMP_V; me.onGround = false; }
+      if (features.fly) keys['Space'] = true;   // hold to fly
+    },
+    () => { keys['Space'] = false; });
   bind('btnNade', () => throwNade());
   bind('btnRel',  () => startReload());
   bind('btnWpn',  () => { switchWeapon((me.weapon + 1) % WEAPONS.length); $('btnWpn').textContent = WEAPONS[me.weapon].name; });
@@ -1851,6 +2027,8 @@ function loop() {
     updateNades(dt, now);
     updateZoom(dt);
     updateVehicles(dt);
+    updateCannons(now);
+    updateMeteors(dt, now);
     updateCamera(dt);
     updateViewModel(dt, now);
     updateTracers(dt);

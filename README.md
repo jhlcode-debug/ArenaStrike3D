@@ -60,6 +60,21 @@ automatically. The bar under the room code shows the live match score.
   drives, the mouse still aims and shoots, and running an enemy over at speed
   deals heavy damage. Press E again to get out.
 - Characters **walk with animated legs and arms**, and sit in vehicles.
+
+## Fun features (per room)
+
+The host can switch these on in the **FUN FEATURES** panel before hosting;
+everyone in the room gets them:
+
+- **🕊 Flying** — hold **SPACE** to fly (superman pose included). You can fly
+  over the walls and out of the map; fly back and you're fine, but fall out
+  there and THE VOID claims you — you respawn inside.
+- **💥 Wall cannons** — eight auto-cannons on the perimeter walls track and
+  shoot anyone flying high near the boundary or already outside. Escaping is
+  supposed to be dangerous.
+- **☄ Meteors** — flaming rocks fall from the sky every few seconds. A red
+  target ring marks the impact point: stand on it and you die instantly, so
+  keep moving.
 - **Pickups** glow and spin around the map: red = +50 HP, blue = full ammo,
   yellow = +2 grenades, green = ⚡ 1.45× speed for 10 s, purple = 🛡 a shield
   bubble that halves all damage for 15 s. They respawn 15 s after being taken.
